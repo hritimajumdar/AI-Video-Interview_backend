@@ -1,0 +1,19 @@
+{
+  "name": "hirebot-ai-interview-lab-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-running lab backend for HireBot AI video interview (real VoiceKit token mint, local storage).",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "node src/server.js",
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "axios": "^1.9.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.2"
+  }
+}

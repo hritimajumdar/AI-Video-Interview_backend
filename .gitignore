@@ -1,0 +1,59 @@
+# Node
+node_modules/
+dist/
+coverage/
+*.log
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test
+TEST*.xml
+coverage/
+
+# Generated artifacts
+logs/
+MODEL_USAGE.md
+uploads/
+data/
+
+# Build artifacts
+*.tsbuildinfo
+
+# Migrations
+migrate-*-copy/
+
+# Backups (anything ending in .bak / .backup / .enhanced is by convention a copy of a live file and never imported)
+*.bak
+*.backup
+*.backup2
+*.enhanced
+*.enhanced_backup
+opencode.json
+.env.prd
+.env.uat
+.env.production
+.env.production.*
+
+# Local planning and pipeline reports
+INTERVIEW_RECRUITER_CV_PLAN.md
+pipeline_report.md
+pipeline_report_bug_priority.md
+
+# hirebot-be:start
+# Managed by the hirebot-backend skill pack (Register the pack). Edit the pack, not this block.
+agent-tracking/board/
+# hirebot-be:end
+
+# OMAM private source documents (never served, never committed)
+private-uploads/
