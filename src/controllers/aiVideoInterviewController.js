@@ -112,3 +112,30 @@ exports.createDemoSession = async (req, res) => {
 exports.listSessions = async (_req, res) => {
   res.json({ sessions: svc.listSessions().map((s) => ({ id: s.id, candidateName: s.candidateName, jobTitle: s.jobTitle, status: s.status, token: s.rawTokenForLab, createdAt: s.createdAt })) });
 };
+
+// Observer token for screen-intelligence (lab-only). Allows the Python observer to join the
+// same LiveKit room as the AI video interview. Authorized by LAB_OBSERVER_SECRET.
+exports.observerToken = async (req, res) => {
+  try {
+    const providedSecret = req.header('x-lab-observer-secret') || '';
+    const result = await svc.issueObserverTokenForInterview(req.params.token, providedSecret);
+    res.json(result);
+  } catch (err) {
+    console.error('[ai-video-interview] observerToken failed:', err.code || err.message);
+    res.status(errStatus(err)).json(errBody(err));
+  }
+};
+
+exports.getScreenContext = async (req, res) => {
+  try {
+    const providedSecret = req.header('x-lab-observer-secret') || '';
+    svc.assertObserverSecret(providedSecret);
+    const session = svc.requireSession(req.params.token);
+    const screenIntel = require('../services/screenIntelligenceLabService');
+    const result = await screenIntel.getQuestionCandidateContext(session.id);
+    res.json(result);
+  } catch (err) {
+    console.error('[ai-video-interview] getScreenContext failed:', err.code || err.message);
+    res.status(errStatus(err)).json(errBody(err));
+  }
+};

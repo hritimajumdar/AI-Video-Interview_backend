@@ -1,6 +1,8 @@
-"use strict";
+﻿"use strict";
 
 const livekitLab = require("../services/livekitLabService");
+const screenIntel = require("../services/screenIntelligenceLabService");
+const interviewIntel = require("../services/interviewIntelligenceLabService");
 const { listLabLiveKitSessions } = require("../services/livekitLabStore");
 
 function errStatus(err) {
@@ -62,6 +64,120 @@ exports.endSession = async (req, res) => {
   } catch (err) {
     // Do not log secrets/tokens/control keys.
     console.error("[livekit-lab] endSession failed:", err.code || err.message);
+    res.status(errStatus(err)).json(errBody(err));
+  }
+};
+
+exports.getScreenContext = async (req, res) => {
+  try {
+    const observerSecret = req.header("x-lab-observer-secret") || "";
+    const sessionControlKey = req.header("x-lab-session-control-key") || "";
+    // Validate session exists and caller is authorized (observer secret or session control key).
+    const session = livekitLab.requireLabSession(req.params.sessionId);
+    livekitLab.assertSessionControlAuth(session, { observerSecret, sessionControlKey });
+    const result = await screenIntel.getQuestionCandidateContext(req.params.sessionId);
+    res.json(result);
+  } catch (err) {
+    console.error("[livekit-lab] getScreenContext failed:", err.code || err.message);
+    res.status(errStatus(err)).json(errBody(err));
+  }
+};
+
+exports.getScreenLatest = async (req, res) => {
+  try {
+    const observerSecret = req.header("x-lab-observer-secret") || "";
+    const sessionControlKey = req.header("x-lab-session-control-key") || "";
+    const session = livekitLab.requireLabSession(req.params.sessionId);
+    livekitLab.assertSessionControlAuth(session, { observerSecret, sessionControlKey });
+    const result = await screenIntel.getLatestObservation(req.params.sessionId);
+    res.json(result);
+  } catch (err) {
+    console.error("[livekit-lab] getScreenLatest failed:", err.code || err.message);
+    res.status(errStatus(err)).json(errBody(err));
+  }
+};
+
+function assertSessionAuth(req) {
+  const observerSecret = req.header("x-lab-observer-secret") || "";
+  const sessionControlKey = req.header("x-lab-session-control-key") || "";
+  const session = livekitLab.requireLabSession(req.params.sessionId);
+  livekitLab.assertSessionControlAuth(session, { observerSecret, sessionControlKey });
+  return session;
+}
+
+exports.getInterviewState = async (req, res) => {
+  try {
+    assertSessionAuth(req);
+    const result = interviewIntel.getInterviewState(req.params.sessionId);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error("[livekit-lab] getInterviewState failed:", err.code || err.message);
+    res.status(errStatus(err)).json(errBody(err));
+  }
+};
+
+exports.configureInterview = async (req, res) => {
+  try {
+    assertSessionAuth(req);
+    const config = interviewIntel.setConfig(req.params.sessionId, req.body || {});
+    res.json({ success: true, sessionId: req.params.sessionId, config });
+  } catch (err) {
+    console.error("[livekit-lab] configureInterview failed:", err.code || err.message);
+    res.status(errStatus(err)).json(errBody(err));
+  }
+};
+
+exports.interviewTurn = async (req, res) => {
+  try {
+    assertSessionAuth(req);
+    const result = await interviewIntel.decideNextTurn(req.params.sessionId, req.body || {});
+    res.json(result);
+  } catch (err) {
+    console.error("[livekit-lab] interviewTurn failed:", err.code || err.message);
+    res.status(errStatus(err)).json(errBody(err));
+  }
+};
+
+exports.resetInterview = async (req, res) => {
+  try {
+    assertSessionAuth(req);
+    const result = interviewIntel.resetInterviewState(req.params.sessionId);
+    res.json(result);
+  } catch (err) {
+    console.error("[livekit-lab] resetInterview failed:", err.code || err.message);
+    res.status(errStatus(err)).json(errBody(err));
+  }
+};
+
+exports.getInterviewContextTool = async (req, res) => {
+  try {
+    assertSessionAuth(req);
+    const sessionId = req.params.sessionId;
+    const [contextResult, state] = await Promise.all([
+      screenIntel.getQuestionCandidateContext(sessionId),
+      Promise.resolve(interviewIntel.getInterviewState(sessionId)),
+    ]);
+    const ctx = contextResult && contextResult.context ? contextResult.context : null;
+    const lastCandidate = [...(state.history || [])].reverse().find((t) => t.role === 'candidate');
+    const lastInterviewer = [...(state.history || [])].reverse().find((t) => t.role === 'interviewer');
+    const latestEvidence = (state.evidence || []).slice(-1)[0] || null;
+    res.json({
+      success: true,
+      tool: 'get_interview_context',
+      session_id: sessionId,
+      current_screen_context: ctx,
+      candidate_latest_transcript: lastCandidate ? { text: lastCandidate.text, timestamp: lastCandidate.timestamp || null, source: lastCandidate.source || null } : null,
+      current_interview_question: lastInterviewer ? { text: lastInterviewer.text, timestamp: lastInterviewer.timestamp || null } : (latestEvidence && latestEvidence.question ? { text: latestEvidence.question, timestamp: latestEvidence.at || null } : null),
+      job_description: (state.config && state.config.jdText) || null,
+      required_skills: (state.config && state.config.roleSkills) || [],
+      relevant_interview_history: (state.history || []).slice(-12),
+      suggested_contextual_follow_up: latestEvidence && latestEvidence.question ? { question: latestEvidence.question, reason: latestEvidence.reason || null, action: latestEvidence.action || null } : null,
+      confidence: latestEvidence && latestEvidence.evidence ? (latestEvidence.evidence.latest_confidence ?? null) : null,
+      evidence: latestEvidence ? latestEvidence.evidence || null : null,
+      note: 'Structured context for an interviewer agent/tool. No raw screenshots. Screen context may be stale/unavailable.',
+    });
+  } catch (err) {
+    console.error('[livekit-lab] getInterviewContextTool failed:', err.code || err.message);
     res.status(errStatus(err)).json(errBody(err));
   }
 };

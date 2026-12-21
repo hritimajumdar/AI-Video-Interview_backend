@@ -99,6 +99,10 @@ async function joinSession(token) {
       session_id: session.id,
       room_id: session.roomId,
       question_count: plan.questions.length,
+      // Screen-aware interview intelligence mapping (same session key; room may differ from lab session).
+      screen_observation_session_id: session.id,
+      screen_context_tool_endpoint: `/api/lab/livekit/sessions/${session.id}/interview/context-tool`,
+      screen_context_note: 'If a screen-context tool/webhook is configured in VoiceKit, fetch this session context and ask one grounded follow-up when relevant.',
       // Some VoiceKit deployments read base_prompt at top-level metadata; include both for lab robustness.
       base_prompt: context.interviewPrompt,
       interview_prompt: context.interviewPrompt,
@@ -120,15 +124,32 @@ async function joinSession(token) {
     throw err;
   }
 
+  // Extract room name from LiveKit JWT payload for screen-observation session mapping.
+  // This does not verify the token; it only reads the claim for internal mapping.
+  let livekitRoomName = null;
+  try {
+    const parts = String(livekitToken).split('.');
+    if (parts.length >= 2) {
+      const payload = JSON.parse(Buffer.from(parts[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+      livekitRoomName = payload?.video?.room || payload?.room || null;
+    }
+  } catch {
+    // Non-fatal: room mapping is best-effort.
+  }
+
   session.status = 'in-progress';
   session.startedAt = session.startedAt || new Date().toISOString();
   session.updatedAt = new Date().toISOString();
+  if (livekitRoomName) session.livekitRoomName = String(livekitRoomName);
+  session.voicekitSessionId = session.id; // explicit mapping: AI interview session == screen observation session key
   saveSession(session);
 
   return {
     success: true,
     token: livekitToken,
     wsUrl,
+    roomName: livekitRoomName || null,
+    screenObservationSessionId: session.id,
     candidateName: session.candidateName,
     jobTitle: session.jobTitle,
     companyName: companyName || null,
@@ -262,6 +283,53 @@ async function completeLegacy(token, { videoBuffer, transcriptText }) {
   return { success: true, score: 0, verdict: 'Hold' };
 }
 
+function assertObserverSecret(providedSecret) {
+  const livekitLab = require('./livekitLabService');
+  return livekitLab.assertObserverSecret(providedSecret);
+}
+
+async function issueObserverTokenForInterview(token, providedSecret) {
+  const livekitLab = require('./livekitLabService');
+  assertObserverSecret(providedSecret);
+  const session = requireSession(token);
+  const roomName = session.livekitRoomName;
+  if (!roomName) {
+    const err = new Error('LiveKit room name is not known for this interview session yet. Join the interview first.');
+    err.statusCode = 409;
+    err.code = 'LIVEKIT_ROOM_UNKNOWN';
+    throw err;
+  }
+  const config = livekitLab.getLiveKitConfig();
+  const { AccessToken, TrackSource } = require('livekit-server-sdk');
+  const observerIdentity = `observer-${session.id}`;
+  const at = new AccessToken(config.apiKey, config.apiSecret, {
+    identity: observerIdentity,
+    name: 'screen-intelligence-observer',
+    ttl: 10 * 60,
+    metadata: JSON.stringify({ role: 'observer', interviewSessionId: session.id }),
+  });
+  at.addGrant({
+    roomJoin: true,
+    room: roomName,
+    canPublish: false,
+    canSubscribe: true,
+    canPublishData: false,
+  });
+  const observerToken = await at.toJwt();
+  return {
+    success: true,
+    sessionId: session.id,
+    interviewSessionId: session.id,
+    screenObservationSessionId: session.id,
+    roomName,
+    observer: {
+      identity: observerIdentity,
+      token: observerToken,
+      wsUrl: config.wsUrl,
+    },
+  };
+}
+
 module.exports = {
   sessionPayload,
   requireSession,
@@ -274,4 +342,6 @@ module.exports = {
   completeLegacy,
   createSession,
   listSessions,
+  assertObserverSecret,
+  issueObserverTokenForInterview,
 };

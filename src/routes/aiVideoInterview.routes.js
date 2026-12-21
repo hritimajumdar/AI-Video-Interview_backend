@@ -19,4 +19,8 @@ router.post('/upload/finalize/:token/:uploadId', express.json(), ctrl.finalizeUp
 router.delete('/upload/:token/:uploadId', ctrl.abortUpload);
 router.get('/media/:token', ctrl.media);
 
+// Screen-intelligence observer integration (lab-only, observer-secret protected)
+router.get('/observer-token/:token', ctrl.observerToken);
+router.get('/screen-context/:token', ctrl.getScreenContext);
+
 module.exports = router;

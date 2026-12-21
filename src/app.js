@@ -23,6 +23,14 @@ function createApp() {
   app.post('/api/lab/livekit/sessions/:sessionId/candidate-token', livekitLabCtrl.candidateToken);
   app.get('/api/lab/livekit/sessions/:sessionId/observer-token', livekitLabCtrl.observerToken);
   app.get('/api/lab/livekit/sessions/:sessionId/status', livekitLabCtrl.getSessionStatus);
+  app.get('/api/lab/livekit/sessions/:sessionId/screen-context', livekitLabCtrl.getScreenContext);
+  app.get('/api/lab/livekit/sessions/:sessionId/screen-latest', livekitLabCtrl.getScreenLatest);
+  app.get('/api/lab/livekit/sessions/:sessionId/interview/state', livekitLabCtrl.getInterviewState);
+  app.post('/api/lab/livekit/sessions/:sessionId/interview/configure', livekitLabCtrl.configureInterview);
+  app.post('/api/lab/livekit/sessions/:sessionId/interview/turn', livekitLabCtrl.interviewTurn);
+  app.post('/api/lab/livekit/sessions/:sessionId/interview/reset', livekitLabCtrl.resetInterview);
+  app.get('/api/lab/livekit/sessions/:sessionId/interview/context-tool', livekitLabCtrl.getInterviewContextTool);
+  app.post('/api/lab/livekit/sessions/:sessionId/interview/context-tool', livekitLabCtrl.getInterviewContextTool);
   app.post('/api/lab/livekit/sessions/:sessionId/end', livekitLabCtrl.endSession);
 
   // AI video interview (real flow)
