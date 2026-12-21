@@ -4,6 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const aiVideoRoutes = require('./routes/aiVideoInterview.routes');
 const ctrl = require('./controllers/aiVideoInterviewController');
+const livekitLabCtrl = require('./controllers/livekitLabController');
 
 function createApp() {
   const app = express();
@@ -15,6 +16,14 @@ function createApp() {
   // Lab helpers
   app.post('/api/lab/sessions', ctrl.createDemoSession);
   app.get('/api/lab/sessions', ctrl.listSessions);
+
+  // Independent LiveKit lab (screen-share testing; no VoiceKit)
+  app.post('/api/lab/livekit/sessions', livekitLabCtrl.createSession);
+  app.get('/api/lab/livekit/sessions', livekitLabCtrl.listSessions);
+  app.post('/api/lab/livekit/sessions/:sessionId/candidate-token', livekitLabCtrl.candidateToken);
+  app.get('/api/lab/livekit/sessions/:sessionId/observer-token', livekitLabCtrl.observerToken);
+  app.get('/api/lab/livekit/sessions/:sessionId/status', livekitLabCtrl.getSessionStatus);
+  app.post('/api/lab/livekit/sessions/:sessionId/end', livekitLabCtrl.endSession);
 
   // AI video interview (real flow)
   app.use('/api/ai-video-interview', aiVideoRoutes);
