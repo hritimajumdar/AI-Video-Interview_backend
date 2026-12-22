@@ -3,7 +3,6 @@
 require('dotenv').config();
 const { createApp } = require('./app');
 const { createSession, listSessions } = require('./services/interviewService');
-const observerOrchestration = require('./services/observerOrchestrationService');
 
 const port = Number(process.env.PORT || 4010);
 const app = createApp();
@@ -11,7 +10,6 @@ const app = createApp();
 const server = app.listen(port, () => {
   console.log(`[ai-interview-lab-backend] listening on http://localhost:${port}`);
   console.log(`[ai-interview-lab-backend] health: http://localhost:${port}/api/health`);
-  observerOrchestration.startPeriodicReconcile();
   const sessions = listSessions();
   if (sessions.length === 0) {
     const { token } = createSession({
@@ -41,12 +39,6 @@ async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[ai-interview-lab-backend] shutdown requested (${signal})`);
-  observerOrchestration.stopPeriodicReconcile();
-  try {
-    await observerOrchestration.shutdownAll({ reason: `backend_shutdown_${String(signal).toLowerCase()}` });
-  } catch (err) {
-    console.error('[observer-orchestration] shutdown cleanup failed:', err && err.code ? err.code : 'error');
-  }
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 10000).unref?.();
 }

@@ -36,7 +36,7 @@ function getSessionByToken(token) {
   const store = readStore();
   const tokenHash = hashToken(token);
   const session = store.sessions.find((s) => s.tokenHash === tokenHash) || null;
-  return session ? normalizeSession(session) : null;
+  return session;
 }
 
 function saveSession(session) {
@@ -48,29 +48,16 @@ function saveSession(session) {
   return session;
 }
 
-function normalizeSession(session) {
-  if (!session || typeof session !== 'object') return session;
-  // Canonical screen-observation mapping defaults (backward-compatible).
-  if (!session.screenObservationSessionId) session.screenObservationSessionId = session.id;
-  if (!session.observerStatus) session.observerStatus = 'idle';
-  if (!Object.prototype.hasOwnProperty.call(session, 'observerStartedAt')) session.observerStartedAt = null;
-  if (!Object.prototype.hasOwnProperty.call(session, 'observerLastSeenAt')) session.observerLastSeenAt = null;
-  if (!Object.prototype.hasOwnProperty.call(session, 'voicekitSessionId')) session.voicekitSessionId = null;
-  if (!Object.prototype.hasOwnProperty.call(session, 'livekitRoomName')) session.livekitRoomName = null;
-  if (!Object.prototype.hasOwnProperty.call(session, 'livekitRoomSid')) session.livekitRoomSid = null;
-  return session;
-}
-
 function getSessionById(sessionId) {
   const store = readStore();
   const session = store.sessions.find((s) => s.id === sessionId) || null;
-  return session ? normalizeSession(session) : null;
+  return session;
 }
 
 function createSession(input) {
   const token = input.token || crypto.randomBytes(24).toString('hex');
   const id = newId();
-  const session = normalizeSession({
+  const session = {
     id,
     tokenHash: hashToken(token),
     rawTokenForLab: token, // lab-only convenience; production stores hash only
@@ -88,14 +75,6 @@ function createSession(input) {
     status: 'requested',
     mode: 'webrtc',
     roomId: `ai-video-${newId().slice(0, 8)}`,
-    // Canonical main-interview <-> observer mapping.
-    voicekitSessionId: null,
-    livekitRoomName: null,
-    livekitRoomSid: null,
-    screenObservationSessionId: id,
-    observerStatus: 'idle',
-    observerStartedAt: null,
-    observerLastSeenAt: null,
     expiresAt: input.expiresAt || new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString(),
     createdAt: nowIso(),
     updatedAt: nowIso(),
@@ -104,7 +83,7 @@ function createSession(input) {
     questionPlan: null,
     result: null,
     uploads: {},
-  });
+  };
   saveSession(session);
   return { session, token };
 }
@@ -113,4 +92,4 @@ function listSessions() {
   return readStore().sessions;
 }
 
-module.exports = { hashToken, getSessionByToken, getSessionById, saveSession, createSession, listSessions, normalizeSession };
+module.exports = { hashToken, getSessionByToken, getSessionById, saveSession, createSession, listSessions };

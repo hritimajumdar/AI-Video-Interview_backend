@@ -24,15 +24,6 @@ router.post('/transcript/:token', express.json(), ctrl.postTranscript);
 router.post('/webhook/voicekit-guidance', express.json(), ctrl.voicekitGuidanceWebhook);
 router.post('/webhook/voicekit-guidance/:sessionId', express.json(), ctrl.voicekitGuidanceWebhook);
 
-// Screen-intelligence observer integration (lab-only, observer-secret protected)
-router.get('/observer-token/:token', ctrl.observerToken);
-router.get('/screen-context/:token', ctrl.getScreenContext);
-
-// Main interview observer contract (server-to-server, observer-secret protected).
-// Session-id based endpoints for the Python observer runner.
-router.get('/observer/session/:sessionId/token', ctrl.observerTokenBySession);
-router.get('/observer/session/:sessionId/status', ctrl.observerSessionStatus);
-router.get('/observer/session/:sessionId/screen-context', ctrl.getScreenContextBySession);
-router.post('/observer/session/:sessionId/stop', ctrl.stopObserverBySession);
+router.post('/webhook/:tool', ctrl.voicekitGuidanceWebhook);
 
 module.exports = router;

@@ -110,7 +110,7 @@ exports.createDemoSession = async (req, res) => {
 };
 
 exports.listSessions = async (_req, res) => {
-  res.json({ sessions: svc.listSessions().map((s) => ({ id: s.id, candidateName: s.candidateName, jobTitle: s.jobTitle, status: s.status, token: s.rawTokenForLab, createdAt: s.createdAt })) });
+  res.json({ sessions: svc.listSessions().map((s) => ({ id: s.id, candidateName: s.candidateName, jobTitle: s.jobTitle, status: s.status, createdAt: s.createdAt })) });
 };
 
 exports.postTranscript = async (req, res) => {
@@ -128,78 +128,10 @@ exports.voicekitGuidanceWebhook = async (req, res) => {
     const body = { ...(req.body || {}) };
     if (req.params && req.params.sessionId && !body.session_id && !body.sessionId) body.session_id = req.params.sessionId;
     if (req.query && req.query.session_id && !body.session_id && !body.sessionId) body.session_id = String(req.query.session_id);
-    const result = await svc.getVoicekitInterviewGuidance({ body, headers: req.headers || {} });
+    const result = await svc.runVoiceTool({ body, headers: req.headers || {}, tool: req.params.tool });
     res.json(result);
   } catch (err) {
     console.error('[ai-video-interview] voicekitGuidanceWebhook failed:', err.code || err.message);
-    res.status(errStatus(err)).json(errBody(err));
-  }
-};
-
-// Observer token for screen-intelligence (lab-only). Allows the Python observer to join the
-// same LiveKit room as the AI video interview. Authorized by LAB_OBSERVER_SECRET.
-exports.observerToken = async (req, res) => {
-  try {
-    const providedSecret = req.header('x-lab-observer-secret') || '';
-    const result = await svc.issueObserverTokenForInterview(req.params.token, providedSecret);
-    res.json(result);
-  } catch (err) {
-    console.error('[ai-video-interview] observerToken failed:', err.code || err.message);
-    res.status(errStatus(err)).json(errBody(err));
-  }
-};
-
-exports.observerTokenBySession = async (req, res) => {
-  try {
-    const providedSecret = req.header('x-lab-observer-secret') || '';
-    const result = await svc.issueObserverTokenForSessionId(req.params.sessionId, providedSecret);
-    res.json(result);
-  } catch (err) {
-    console.error('[ai-video-interview] observerTokenBySession failed:', err.code || err.message);
-    res.status(errStatus(err)).json(errBody(err));
-  }
-};
-
-exports.observerSessionStatus = async (req, res) => {
-  try {
-    const providedSecret = req.header('x-lab-observer-secret') || '';
-    const result = svc.getObserverSessionStatus(req.params.sessionId, providedSecret);
-    res.json(result);
-  } catch (err) {
-    console.error('[ai-video-interview] observerSessionStatus failed:', err.code || err.message);
-    res.status(errStatus(err)).json(errBody(err));
-  }
-};
-
-exports.getScreenContext = async (req, res) => {
-  try {
-    const providedSecret = req.header('x-lab-observer-secret') || '';
-    const result = await svc.getScreenContextForInterviewToken(req.params.token, providedSecret);
-    res.json(result);
-  } catch (err) {
-    console.error('[ai-video-interview] getScreenContext failed:', err.code || err.message);
-    res.status(errStatus(err)).json(errBody(err));
-  }
-};
-
-exports.getScreenContextBySession = async (req, res) => {
-  try {
-    const providedSecret = req.header('x-lab-observer-secret') || '';
-    const result = await svc.getScreenContextForSessionId(req.params.sessionId, providedSecret);
-    res.json(result);
-  } catch (err) {
-    console.error('[ai-video-interview] getScreenContextBySession failed:', err.code || err.message);
-    res.status(errStatus(err)).json(errBody(err));
-  }
-};
-
-exports.stopObserverBySession = async (req, res) => {
-  try {
-    const providedSecret = req.header('x-lab-observer-secret') || '';
-    const result = await svc.stopObserverForSessionId(req.params.sessionId, providedSecret);
-    res.json(result);
-  } catch (err) {
-    console.error('[ai-video-interview] stopObserverBySession failed:', err.code || err.message);
     res.status(errStatus(err)).json(errBody(err));
   }
 };

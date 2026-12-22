@@ -10,6 +10,7 @@ const { evaluateSessionWindow } = require('../prompt/aiVideoSessionPolicy');
 const voicekit = require('../voicekit/voicekitClient');
 const { resolveTrustedLivekitRoomIdentity } = require('../voicekit/livekitRoomIdentity');
 
+const controls = require('./screen/controls');
 const UPLOAD_ROOT = path.join(__dirname, '..', '..', 'uploads');
 const CHUNK_SIZE = 1024 * 1024;
 
@@ -78,82 +79,6 @@ function ensurePlan(session) {
   return plan;
 }
 
-function getLiveKitConfigForObserver() {
-  const livekitLab = require('./livekitLabService');
-  return livekitLab.getLiveKitConfig();
-}
-
-function resolveRoomIdentityForJoin({ voicekitResponse, livekitToken }) {
-  // Prefer verified LiveKit JWT room claim (signed by our LiveKit project secret).
-  // Fall back to trusted VoiceKit server response room_name when present.
-  // Never decode JWT payload without verification.
-  let config = null;
-  try {
-    config = getLiveKitConfigForObserver();
-  } catch {
-    config = null;
-  }
-  return resolveTrustedLivekitRoomIdentity({
-    voicekitResponse,
-    livekitToken,
-    livekitApiKey: config ? config.apiKey : null,
-    livekitApiSecret: config ? config.apiSecret : null,
-  });
-}
-
-function isObservationEligibleStatus(status) {
-  return status === 'requested' || status === 'in-progress';
-}
-
-function requireSessionForObserver(sessionId) {
-  const session = getSessionById(sessionId);
-  if (!session) {
-    const err = new Error('Interview session not found.');
-    err.statusCode = 404;
-    err.code = 'INTERVIEW_SESSION_NOT_FOUND';
-    throw err;
-  }
-  const window = evaluateSessionWindow({
-    expiresAt: session.expiresAt,
-    started_at: session.startedAt,
-    status: session.status,
-  }, new Date());
-  if (!window.ok || session.status === 'expired') {
-    const err = new Error('This interview session has expired.');
-    err.statusCode = 409;
-    err.code = 'AI_INTERVIEW_SESSION_EXPIRED';
-    throw err;
-  }
-  if (session.status === 'completed') {
-    const err = new Error('This interview session has already completed.');
-    err.statusCode = 409;
-    err.code = 'AI_INTERVIEW_ALREADY_COMPLETED';
-    throw err;
-  }
-  if (!isObservationEligibleStatus(session.status)) {
-    const err = new Error('Interview session is not eligible for observation.');
-    err.statusCode = 409;
-    err.code = 'INTERVIEW_SESSION_NOT_OBSERVABLE';
-    throw err;
-  }
-  return session;
-}
-
-function getCanonicalObserverMapping(session) {
-  return {
-    interviewSessionId: session.id,
-    voicekitSessionId: session.voicekitSessionId || null,
-    livekitRoomName: session.livekitRoomName || null,
-    livekitRoomSid: session.livekitRoomSid || null,
-    screenObservationSessionId: session.screenObservationSessionId || session.id,
-    observerStatus: session.observerStatus || 'idle',
-    observerStartedAt: session.observerStartedAt || null,
-    observerLastSeenAt: session.observerLastSeenAt || null,
-    createdAt: session.createdAt || null,
-    updatedAt: session.updatedAt || null,
-  };
-}
-
 async function joinSession(token) {
   const session = requireSession(token);
   if (session.status === 'completed') {
@@ -176,11 +101,6 @@ async function joinSession(token) {
       session_id: session.id,
       room_id: session.roomId,
       question_count: plan.questions.length,
-      // Canonical screen-observation mapping (main interview session is authoritative).
-      screen_observation_session_id: session.screenObservationSessionId || session.id,
-      // Corrected server-side context endpoint (observer-secret protected). No VoiceKit injection claimed.
-      screen_context_tool_endpoint: `/api/ai-video-interview/observer/session/${session.id}/screen-context`,
-      screen_context_note: 'Server-side observer context endpoint. Requires observer auth; not a browser endpoint and not auto-injected into VoiceKit.',
       // Some VoiceKit deployments read base_prompt at top-level metadata; include both for lab robustness.
       base_prompt: context.interviewPrompt,
       interview_prompt: context.interviewPrompt,
@@ -205,7 +125,11 @@ async function joinSession(token) {
   // Trusted room identity only. Never decode JWT payload without verification.
   let roomIdentity = { roomName: null, roomSid: null, source: null, verified: false, unavailableReason: 'not_resolved' };
   try {
-    roomIdentity = resolveRoomIdentityForJoin({ voicekitResponse, livekitToken });
+    roomIdentity = resolveTrustedLivekitRoomIdentity({
+      voicekitResponse, livekitToken,
+      livekitApiKey: process.env.LIVEKIT_API_KEY,
+      livekitApiSecret: process.env.LIVEKIT_API_SECRET,
+    });
   } catch (err) {
     // Mismatch is a hard error; do not guess.
     if (err && err.code === 'LIVEKIT_ROOM_IDENTITY_MISMATCH') throw err;
@@ -215,38 +139,14 @@ async function joinSession(token) {
   session.status = 'in-progress';
   session.startedAt = session.startedAt || new Date().toISOString();
   session.updatedAt = new Date().toISOString();
-  session.voicekitSessionId = session.voicekitSessionId || session.id;
-  session.screenObservationSessionId = session.screenObservationSessionId || session.id;
-  if (roomIdentity.roomName) {
-    session.livekitRoomName = String(roomIdentity.roomName);
-    session.livekitRoomSid = roomIdentity.roomSid ? String(roomIdentity.roomSid) : (session.livekitRoomSid || null);
-    session.observerStatus = session.observerStatus && session.observerStatus !== 'idle' ? session.observerStatus : 'ready';
-  } else {
-    // Fail closed for observer mapping: do not persist an unverified room name.
-    session.livekitRoomName = null;
-    session.livekitRoomSid = null;
-    session.observerStatus = 'room_identity_unavailable';
-  }
+  session.livekitRoomName = roomIdentity.roomName || null;
   saveSession(session);
-
-  // Automatic observer orchestration (Phase 5C). Never block the candidate join.
-  if (session.livekitRoomName) {
-    try {
-      const observerOrchestration = require('./observerOrchestrationService');
-      observerOrchestration.requestStartForSession(session.id, { reason: 'join' }).catch((err) => {
-        console.error('[observer-orchestration] start request failed:', err && err.code ? err.code : 'error');
-      });
-    } catch (err) {
-      console.error('[observer-orchestration] start request could not be scheduled:', err && err.code ? err.code : 'error');
-    }
-  }
 
   return {
     success: true,
     token: livekitToken,
     wsUrl,
     roomName: session.livekitRoomName || null,
-    screenObservationSessionId: session.screenObservationSessionId,
     candidateName: session.candidateName,
     jobTitle: session.jobTitle,
     companyName: companyName || null,
@@ -352,13 +252,7 @@ async function finalizeUpload(token, uploadId, { transcriptText = '' } = {}) {
   };
   saveSession(session);
 
-  try {
-    const observerOrchestration = require('./observerOrchestrationService');
-    await observerOrchestration.stopObserverForSession(session.id, { reason: 'interview_completed' });
-  } catch (err) {
-    console.error('[observer-orchestration] stop on finalize failed:', err && err.code ? err.code : 'error');
-  }
-
+  controls.disconnect(session.id);
   return {
     success: true,
     score: 0,
@@ -384,181 +278,8 @@ async function completeLegacy(token, { videoBuffer, transcriptText }) {
   session.updatedAt = new Date().toISOString();
   session.result = { videoPath: outPath, transcriptText: String(transcriptText || ''), score: 0, verdict: 'Hold' };
   saveSession(session);
-  try {
-    const observerOrchestration = require('./observerOrchestrationService');
-    await observerOrchestration.stopObserverForSession(session.id, { reason: 'interview_completed_legacy' });
-  } catch (err) {
-    console.error('[observer-orchestration] stop on legacy complete failed:', err && err.code ? err.code : 'error');
-  }
+  controls.disconnect(session.id);
   return { success: true, score: 0, verdict: 'Hold' };
-}
-
-function assertObserverSecret(providedSecret) {
-  const livekitLab = require('./livekitLabService');
-  return livekitLab.assertObserverSecret(providedSecret);
-}
-
-function buildObserverTokenResponse(session, config, observerToken, observerIdentity) {
-  return {
-    success: true,
-    sessionId: session.id,
-    interviewSessionId: session.id,
-    screenObservationSessionId: session.screenObservationSessionId || session.id,
-    roomName: session.livekitRoomName,
-    status: session.status,
-    observer: {
-      identity: observerIdentity,
-      token: observerToken,
-      wsUrl: config.wsUrl,
-    },
-  };
-}
-
-async function mintObserverTokenForSession(session) {
-  const roomName = session.livekitRoomName;
-  if (!roomName) {
-    const err = new Error('Trusted LiveKit room identity is not available for this interview session. Observer access is blocked.');
-    err.statusCode = 409;
-    err.code = 'LIVEKIT_ROOM_IDENTITY_UNAVAILABLE';
-    throw err;
-  }
-  const config = getLiveKitConfigForObserver();
-  const { AccessToken } = require('livekit-server-sdk');
-  const observerIdentity = `observer-${session.id}`;
-  const at = new AccessToken(config.apiKey, config.apiSecret, {
-    identity: observerIdentity,
-    name: 'screen-intelligence-observer',
-    ttl: 10 * 60,
-    metadata: JSON.stringify({ role: 'observer', interviewSessionId: session.id, screenObservationSessionId: session.screenObservationSessionId || session.id }),
-  });
-  at.addGrant({
-    roomJoin: true,
-    room: roomName,
-    canPublish: false,
-    canSubscribe: true,
-    canPublishData: false,
-  });
-  const observerToken = await at.toJwt();
-  session.observerStatus = 'credentials_issued';
-  session.observerLastSeenAt = new Date().toISOString();
-  session.updatedAt = session.observerLastSeenAt;
-  saveSession(session);
-  return buildObserverTokenResponse(session, config, observerToken, observerIdentity);
-}
-
-async function issueObserverTokenForInterview(token, providedSecret) {
-  assertObserverSecret(providedSecret);
-  const session = requireSession(token);
-  if (!isObservationEligibleStatus(session.status)) {
-    const err = new Error('Interview session is not eligible for observer access.');
-    err.statusCode = 409;
-    err.code = 'INTERVIEW_SESSION_NOT_OBSERVABLE';
-    throw err;
-  }
-  return mintObserverTokenForSession(session);
-}
-
-async function issueObserverTokenForSessionId(sessionId, providedSecret) {
-  assertObserverSecret(providedSecret);
-  const session = requireSessionForObserver(sessionId);
-  return mintObserverTokenForSession(session);
-}
-
-function getObserverSessionStatus(sessionId, providedSecret) {
-  assertObserverSecret(providedSecret);
-  const session = getSessionById(sessionId);
-  if (!session) {
-    const err = new Error('Interview session not found.');
-    err.statusCode = 404;
-    err.code = 'INTERVIEW_SESSION_NOT_FOUND';
-    throw err;
-  }
-  const window = evaluateSessionWindow({
-    expiresAt: session.expiresAt,
-    started_at: session.startedAt,
-    status: session.status,
-  }, new Date());
-  const expired = !window.ok || session.status === 'expired';
-  const completed = session.status === 'completed';
-  const observationPermitted = !expired && !completed && isObservationEligibleStatus(session.status) && Boolean(session.livekitRoomName);
-
-  let runtime = null;
-  try {
-    const observerOrchestration = require('./observerOrchestrationService');
-    const runtimeStatus = observerOrchestration.getObserverRuntimeStatus(session.id);
-    runtime = runtimeStatus ? runtimeStatus.observer : null;
-  } catch (_err) {
-    runtime = null;
-  }
-
-  return {
-    success: true,
-    session: {
-      sessionId: session.id,
-      interviewSessionId: session.id,
-      screenObservationSessionId: session.screenObservationSessionId || session.id,
-      status: expired ? 'expired' : session.status,
-      observationPermitted,
-      roomMapped: Boolean(session.livekitRoomName),
-      observerStatus: session.observerStatus || 'idle',
-      updatedAt: session.updatedAt || null,
-      endedAt: session.completedAt || null,
-    },
-    runtime,
-  };
-}
-
-async function getScreenContextForSessionId(sessionId, providedSecret) {
-  assertObserverSecret(providedSecret);
-  const session = getSessionById(sessionId);
-  if (!session) {
-    const err = new Error('Interview session not found.');
-    err.statusCode = 404;
-    err.code = 'INTERVIEW_SESSION_NOT_FOUND';
-    throw err;
-  }
-  // Resolve via canonical mapping only; never accept arbitrary observation IDs from caller.
-  const observationSessionId = session.screenObservationSessionId || session.id;
-  const screenIntel = require('./screenIntelligenceLabService');
-  const result = await screenIntel.getQuestionCandidateContext(observationSessionId);
-  return {
-    ...result,
-    interviewSessionId: session.id,
-    screenObservationSessionId: observationSessionId,
-  };
-}
-
-async function getScreenContextForInterviewToken(token, providedSecret) {
-  assertObserverSecret(providedSecret);
-  const session = requireSession(token);
-  const observationSessionId = session.screenObservationSessionId || session.id;
-  const screenIntel = require('./screenIntelligenceLabService');
-  const result = await screenIntel.getQuestionCandidateContext(observationSessionId);
-  return {
-    ...result,
-    interviewSessionId: session.id,
-    screenObservationSessionId: observationSessionId,
-  };
-}
-
-async function stopObserverForSessionId(sessionId, providedSecret) {
-  assertObserverSecret(providedSecret);
-  const session = getSessionById(sessionId);
-  if (!session) {
-    const err = new Error('Interview session not found.');
-    err.statusCode = 404;
-    err.code = 'INTERVIEW_SESSION_NOT_FOUND';
-    throw err;
-  }
-  const observerOrchestration = require('./observerOrchestrationService');
-  const result = await observerOrchestration.stopObserverForSession(session.id, { reason: 'authorized_stop' });
-  return {
-    success: true,
-    sessionId: session.id,
-    interviewSessionId: session.id,
-    screenObservationSessionId: session.screenObservationSessionId || session.id,
-    observer: result,
-  };
 }
 
 function assertVoicekitWebhookSecret(providedSecret) {
@@ -590,15 +311,16 @@ function getActiveInterviewSessionById(sessionId) {
   if (!sessionId) return null;
   const session = getSessionById(String(sessionId));
   if (!session) return null;
-  if (session.status === 'completed' || session.status === 'expired') return null;
+  if (session.status !== 'in-progress') return null;
+  if (!evaluateSessionWindow({ status: session.status, started_at: session.startedAt, expiresAt: session.expiresAt }).ok) return null;
   return session;
 }
 
-async function getVoicekitInterviewGuidance({ body = {}, headers = {} } = {}) {
+async function runVoiceTool({ body = {}, headers = {}, tool = "get_screen_question" } = {}) {
   const providedSecret = headers['x-voicekit-webhook-secret'] || headers['x-webhook-secret'] || (typeof headers.authorization === 'string' && headers.authorization.startsWith('Bearer ') ? headers.authorization.slice(7) : '');
   assertVoicekitWebhookSecret(providedSecret);
 
-  const sessionId = String(body.session_id || body.sessionId || body.interview_session_id || body.interviewSessionId || body.screen_observation_session_id || body.screenObservationSessionId || '').trim();
+  const sessionId = String(body.session_id || body.sessionId || body.interview_session_id || body.interviewSessionId || '').trim();
   const session = getActiveInterviewSessionById(sessionId);
   if (!session) {
     const err = new Error('Active interview session not found for webhook request.');
@@ -607,100 +329,15 @@ async function getVoicekitInterviewGuidance({ body = {}, headers = {} } = {}) {
     throw err;
   }
 
-  // Only allow guidance for eligible/in-progress mapped sessions.
-  const obsId = session.screenObservationSessionId || session.id;
-  seedInterviewIntelligenceConfig(session);
-
-  const currentQuestion = String(body.current_question || body.currentQuestion || '').trim().slice(0, 1000);
-  const candidateAnswer = String(body.candidate_answer || body.candidateAnswer || body.latest_candidate_answer || body.transcript_text || '').trim().slice(0, 4000);
-
-  // Persist latest candidate answer into local history (deduped) when provided by tool call.
-  if (candidateAnswer) {
-    const last = Array.isArray(session.transcriptHistory) ? session.transcriptHistory[session.transcriptHistory.length - 1] : null;
-    if (!(last && last.role === 'candidate' && last.text === candidateAnswer)) {
-      session.transcriptHistory = Array.isArray(session.transcriptHistory) ? session.transcriptHistory : [];
-      session.transcriptHistory.push({ role: 'candidate', text: candidateAnswer, timestamp: new Date().toISOString(), source: 'voicekit_tool' });
-      if (session.transcriptHistory.length > 60) session.transcriptHistory = session.transcriptHistory.slice(-60);
-      session.updatedAt = new Date().toISOString();
-      saveSession(session);
-      try {
-        const interviewIntel = require('./interviewIntelligenceLabService');
-        interviewIntel.appendTurn(obsId, { role: 'candidate', text: candidateAnswer, source: 'voicekit_tool' });
-      } catch (_err) {}
-    }
+  if (tool !== 'get_screen_question') return controls.call(session.id, tool, body);
+  const answer = String(body.candidate_answer || body.latest_candidate_answer || body.transcript_text || '').trim().slice(0, 4000);
+  if (answer && session.transcriptHistory?.at(-1)?.text !== answer) {
+    session.transcriptHistory = [...(session.transcriptHistory || []), {
+      role: 'candidate', text: answer, timestamp: new Date().toISOString(), source: 'voicekit_tool',
+    }].slice(-60);
+    saveSession(session);
   }
-
-  const interviewIntel = require('./interviewIntelligenceLabService');
-  let screenContext = null;
-  try {
-    const contextResult = await getScreenContextForSessionId(session.id, process.env.LAB_OBSERVER_SECRET || '');
-    screenContext = contextResult && contextResult.context ? contextResult.context : null;
-  } catch (_err) {
-    screenContext = null; // Screen context unavailable; continue with answer/JD-based guidance.
-  }
-
-  let decisionResult = null;
-  try {
-    decisionResult = await interviewIntel.decideNextTurn(obsId, {
-      transcriptText: candidateAnswer,
-      latestCandidateAnswer: candidateAnswer,
-      currentQuestion,
-      skipAppend: true, // already appended/deduped above
-      config: {
-        jdText: session.jobSummary || '',
-        roleSkills: [...(session.mustSkills || []), ...(session.goodSkills || [])],
-        candidateName: session.candidateName || '',
-        jobTitle: session.jobTitle || '',
-      },
-    });
-  } catch (err) {
-    // Safe fallback: do not break interview. Return no-op guidance.
-    return {
-      success: true,
-      session_id: session.id,
-      interview_session_id: session.id,
-      screen_observation_session_id: obsId,
-      decision: { action: 'wait', should_speak: false, question: null, reason: 'Interview intelligence unavailable; continue with normal interview flow.', confidence: 0, evidence: { screen: screenContext } },
-      guidance: { action: 'wait', should_speak: false, question: null },
-      screen_context_available: Boolean(screenContext && screenContext.observation),
-      degraded: true,
-      error_code: err && err.code ? String(err.code) : 'GUIDANCE_UNAVAILABLE',
-    };
-  }
-
-  const decision = decisionResult && decisionResult.decision ? decisionResult.decision : null;
-  return {
-    success: true,
-    session_id: session.id,
-    interview_session_id: session.id,
-    screen_observation_session_id: obsId,
-    decision,
-    guidance: decision ? {
-      action: decision.action,
-      should_speak: Boolean(decision.should_speak),
-      question: decision.question || null,
-      reason: decision.reason || null,
-      confidence: typeof decision.confidence === 'number' ? decision.confidence : null,
-    } : null,
-    screen_context_available: Boolean(screenContext && screenContext.observation),
-    degraded: false,
-  };
-}
-
-function seedInterviewIntelligenceConfig(session) {
-  try {
-    const interviewIntel = require('./interviewIntelligenceLabService');
-    const obsId = session.screenObservationSessionId || session.id;
-    interviewIntel.setConfig(obsId, {
-      jdText: session.jobSummary || '',
-      roleSkills: [...(session.mustSkills || []), ...(session.goodSkills || [])],
-      candidateName: session.candidateName || '',
-      jobTitle: session.jobTitle || '',
-    });
-    return obsId;
-  } catch (_err) {
-    return session.screenObservationSessionId || session.id;
-  }
+  return controls.call(session.id, tool, body);
 }
 
 async function recordCandidateTranscript(token, body = {}) {
@@ -733,16 +370,7 @@ async function recordCandidateTranscript(token, body = {}) {
   session.updatedAt = new Date().toISOString();
   saveSession(session);
 
-  // Mirror into interview intelligence in-memory state (best-effort, session-scoped).
-  try {
-    const interviewIntel = require('./interviewIntelligenceLabService');
-    const obsId = seedInterviewIntelligenceConfig(session);
-    interviewIntel.appendTurn(obsId, { role: 'candidate', text, timestamp: ts, source });
-  } catch (_err) {
-    // Do not fail transcript capture if intelligence state mirroring fails.
-  }
-
-  return { success: true, sessionId: session.id, screenObservationSessionId: session.screenObservationSessionId || session.id };
+  return { success: true, sessionId: session.id };
 }
 
 module.exports = {
@@ -757,16 +385,6 @@ module.exports = {
   completeLegacy,
   createSession,
   listSessions,
-  assertObserverSecret,
-  issueObserverTokenForInterview,
-  issueObserverTokenForSessionId,
-  getObserverSessionStatus,
-  getCanonicalObserverMapping,
-  getScreenContextForSessionId,
-  getScreenContextForInterviewToken,
-  stopObserverForSessionId,
   recordCandidateTranscript,
-  seedInterviewIntelligenceConfig,
-  getVoicekitInterviewGuidance,
-  resolveRoomIdentityForJoin,
+  runVoiceTool,
 };
