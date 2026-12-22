@@ -1,7 +1,7 @@
 ﻿"use strict";
 
 const axios = require("axios");
-const { getQuestionCandidateContext } = require("./screenIntelligenceLabService");
+const { getQuestionCandidateContext, resolveBaseUrlForSession } = require("./screenIntelligenceLabService");
 
 function getConfig() {
   const baseUrl = String(process.env.SCREEN_INTELLIGENCE_BASE_URL || "").trim().replace(/\/$/, "");
@@ -9,8 +9,9 @@ function getConfig() {
   return { baseUrl, apiSecret };
 }
 
-function assertConfigured() {
-  const { baseUrl, apiSecret } = getConfig();
+function assertConfigured(sessionId) {
+  const { apiSecret } = getConfig();
+  const baseUrl = sessionId ? resolveBaseUrlForSession(sessionId) : getConfig().baseUrl;
   if (!baseUrl || !apiSecret) {
     const err = new Error("Screen intelligence service is not configured.");
     err.statusCode = 503;
@@ -97,7 +98,7 @@ function getInterviewState(sessionId) {
 }
 
 async function decideNextTurn(sessionId, payload = {}) {
-  const { baseUrl, apiSecret } = assertConfigured();
+  const { baseUrl, apiSecret } = assertConfigured(sessionId);
   const state = getState(sessionId);
 
   // Update config if provided.

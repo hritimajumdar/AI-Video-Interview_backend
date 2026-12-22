@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Phase 5A Audit Report — AI Video Interview Lab</title>
+  <style>
+    :root { --bg:#f7f8fb; --card:#fff; --text:#1f2937; --muted:#5b6472; --line:#d9e0ea; --accent:#0b5fff; --good:#1a7f37; --warn:#b45309; --bad:#b42318; --code:#f3f4f6; }
+    body { margin:0; font-family: Segoe UI, Arial, sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 32px 20px 60px; }
+    h1,h2,h3 { line-height:1.25; }
+    h1 { margin:0 0 8px; font-size: 2rem; }
+    h2 { margin-top: 36px; padding-top: 10px; border-top: 2px solid var(--line); }
+    h3 { margin-top: 24px; }
+    p, li { font-size: 15px; }
+    .meta { color:var(--muted); margin-bottom: 24px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px 20px; margin:16px 0; }
+    .verdict { border-left: 6px solid var(--warn); background:#fffaf0; }
+    .badge { display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:700; background:#eef2ff; color:#3730a3; }
+    .good { color:var(--good); font-weight:700; }
+    .warn { color:var(--warn); font-weight:700; }
+    .bad { color:var(--bad); font-weight:700; }
+    table { width:100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; background:#fff; }
+    th, td { border:1px solid var(--line); padding:10px 10px; vertical-align: top; text-align:left; }
+    th { background:#f3f6fa; }
+    code { background:var(--code); padding:1px 5px; border-radius:4px; font-family: Consolas, monospace; font-size: 0.92em; }
+    pre { background:#1f2937; color:#f9fafb; padding:14px; border-radius:8px; overflow:auto; font-size:13px; }
+    .small { color:var(--muted); font-size: 13px; }
+    .mermaid { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px; margin:12px 0; overflow:auto; }
+    ul { margin-top: 8px; }
+    .grid2 { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+    @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+    .callout { padding:12px 14px; border-radius:8px; margin:10px 0; }
+    .callout-red { background:#fff5f5; border:1px solid #f3c7c7; }
+    .callout-yellow { background:#fffaf0; border:1px solid #f2dfae; }
+    .callout-green { background:#f3fbf5; border:1px solid #cce8d5; }
+  </style>
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, securityLevel: 'loose', theme: 'default' });
+  </script>
+</head>
+<body>
+<div class="wrap">
+  <h1>Phase 5A — Fresh Codebase Audit and Main Interview Integration Design</h1>
+  <div class="meta">
+    <div><span class="badge">READ-ONLY AUDIT</span> <span class="badge">NO SOURCE MODIFICATIONS</span> <span class="badge">NO LIVE STATE-CHANGING CALLS</span></div>
+    <p><strong>Audit date:</strong> 2026-12-22 (workspace local)<br/>
+    <strong>Auditor:</strong> AI coding agent (OpenCode / Iceman Free)<br/>
+    <strong>Scope:</strong> Only the three lab repositories listed below. No production repos inspected.</p>
+  </div>
+
+  <div class="card">
+    <h3>Scope (strict)</h3>
+    <ul>
+      <li><strong>Frontend:</strong> <code>C:\Users\INT\Desktop\AI video inerview\HireBot_AI_Interview_Lab_Frontend</code></li>
+      <li><strong>Backend:</strong> <code>C:\Users\INT\Desktop\AI video inerview\HireBot_AI_Interview_Lab_Backend</code></li>
+      <li><strong>Python Screen Intelligence:</strong> <code>C:\Users\INT\Desktop\AI video inerview\HireBot_Screen_Intelligence</code></li>
+    </ul>
+    <p><strong>Not inspected/modified:</strong> <code>hirebot2_frontend</code>, <code>hirebot2_backend</code>. No dependencies installed/upgraded. No services restarted. No env/config changed. No sessions created. No tokens minted. No secrets printed.</p>
+  </div>
+
+  <div class="card">
+    <h3>Git status (inspected before audit)</h3>
+    <p>All three repositories were clean at audit start (<code>git status --short</code> produced no output):</p>
+    <ul>
+      <li>Frontend: <span class="good">clean</span></li>
+      <li>Backend: <span class="good">clean</span></li>
+      <li>Screen Intelligence: <span class="good">clean</span></li>
+    </ul>
+    <p class="small">No existing uncommitted changes were found; none were altered. This report file was created after audit at user request.</p>
+  </div>
+
+  <h2>1. Executive verdict</h2>
+  <div class="card verdict">
+    <p style="font-size:1.1rem; margin-top:0;"><strong>Verdict: <span class="warn">Partially integrated</span></strong> (foundation complete for lab; main-interview integration incomplete; <span class="bad">not production ready</span>).</p>
+    <ul>
+      <li><strong>Confirmed (source code):</strong> The main AI Video Interview (<code>/ai-video-interview/:token</code>) runs a real LiveKit room via VoiceKit-minted token, publishes candidate mic/camera, supports candidate screen-share publishing to the same LiveKit room, captures local composite recording, and completes upload/finalize. (<code>frontend/src/pages/AiVideoInterviewPage.tsx</code>, <code>frontend/src/components/ai-video/AiVideoLiveRoom.tsx</code>, <code>frontend/src/components/ai-video/useScreenShare.ts</code>, <code>backend/src/services/interviewService.js</code>, <code>backend/src/voicekit/voicekitClient.js</code>)</li>
+      <li><strong>Confirmed (source code/tests present):</strong> A separate LiveKit Lab (<code>/livekit-lab</code>) exists with backend-minted LiveKit tokens, observer-token endpoint, screen-context proxy, and manual interview-intelligence turn/config UI. Python Screen Intelligence has a LiveKit observer runner, frame ingestion (screen-share only), sampling/change detection, vision provider abstraction (<code>noop/openai</code>), in-memory observation store/context builder, observation APIs, and interview-intelligence turn engine. Backend/Python/frontend have test files covering key pieces.</li>
+      <li><strong>Not end-to-end integrated:</strong> Main interview does <strong>not</strong> start/attach the Python observer, does <strong>not</strong> fetch screen context, does <strong>not</strong> feed candidate transcript turns into the Interview Intelligence Engine, and has <strong>no</strong> proven VoiceKit mechanism to consume dynamic screen context or inject engine questions. The backend metadata hint for a "screen context tool endpoint" points to a lab-session route that does not match main-interview session identity/auth.</li>
+      <li><strong>Not production ready:</strong> in-memory stores, no durable full-chain session mapping, manual observer orchestration, no verified live Vision/VoiceKit context-tool runtime, auth/identity gaps (JWT room claim decoded without verification), and missing automated E2E evidence.</li>
+    </ul>
+    <p class="small"><strong>Evidence labels used below:</strong> Confirmed by source code / Confirmed by tests (test files present; not executed) / Confirmed by existing runtime evidence (none executed in this audit) / Not verified / Blocked by external provider capability.</p>
+  </div>
+
+  <h2>2. Current architecture (actual, confirmed by code)</h2>
+  <div class="mermaid">
+flowchart LR
+    subgraph FE[Frontend React]
+        AIV["AiVideoInterviewPage\n/ai-video-interview/:token"]
+        ROOM["AiVideoLiveRoom + useScreenShare\n+ captions/recorder"]
+        LAB["LiveKitLabPage\n/livekit-lab\nmanual screen-context + turn UI"]
+    end
+
+    subgraph BE[Backend Express]
+        AIR["aiVideoInterview routes/controller"]
+        AIS["interviewService\nsession/join/upload"]
+        VK["voicekitClient\nPOST /api/web-call/get-token"]
+        LABR["lab livekit routes/controller"]
+        LABS["livekitLabService\ncreate/candidate/observer token"]
+        SProxy["screenIntelligenceLabService\nGET context/latest"]
+        IProxy["interviewIntelligenceLabService\nin-memory history + POST turn"]
+        STORE1[("data/sessions.json")]
+        STORE2[("data/livekit-lab-sessions.json")]
+    end
+
+    subgraph PY[Python Screen Intelligence]
+        RUN["livekit_lab_runner.py\nfetches LAB observer token\npolls LAB status"]
+        SRC["LiveKitFrameSource\nsubscribes SCREEN_SHARE only"]
+        SVC["ScreenIntelligenceService\nsampler/change/queue/provider"]
+        OBS[("In-memory ObservationStore")]
+        CTX["ContextBuilder"]
+        API["FastAPI /api/sessions/*\ncontext + interview/turn"]
+        ENG["InterviewIntelligenceEngine\nrule-based or LLM"]
+    end
+
+    AIV -->|"GET session/:token\nPOST join/:token\nupload/finalize"| AIR
+    AIR --> AIS --> STORE1
+    AIS -->|"getToken(metadata: base_prompt + screen hint)"| VK
+    AIV --> ROOM
+    ROOM -->|"LiveKit connect with VoiceKit token\npublish mic/cam; optional screen share"| LK[("LiveKit/VoiceKit room")]
+    AIR -->|"GET observer-token/:token\nGET screen-context/:token\n(x-lab-observer-secret)"| AIS
+
+    LAB -->|"create/candidate token/end\nscreen-context/interview config/turn"| LABR
+    LABR --> LABS --> STORE2
+    LABR --> SProxy --> API
+    LABR --> IProxy --> API
+    RUN -->|"GET lab observer-token/status\n(x-lab-observer-secret)"| LABR
+    RUN --> SRC --> LK
+    RUN --> SVC --> OBS
+    RUN -. "serve-api binds SAME store/engine" .-> API
+    API --> CTX --> OBS
+    API --> ENG --> CTX
+  </div>
+
+  <div class="card">
+    <h3>Key actual boundaries (code-confirmed)</h3>
+    <ul>
+      <li>Main interview and LiveKit Lab are separate frontend routes and mostly separate backend flows. (<code>frontend/src/App.tsx</code>)</li>
+      <li>Python observer runner is manually started and currently hardcoded to <strong>lab</strong> observer-token/status endpoints. (<code>app/livekit_lab_runner.py</code>)</li>
+      <li>Python FastAPI <code>create_app()</code> creates a new in-memory store by default; runner <code>--serve-api</code> replaces app state with the same store it writes to. (<code>app/main.py</code>, <code>app/livekit_lab_runner.py</code>)</li>
+      <li>Main interview has observer-token and screen-context backend endpoints (observer-secret protected), but frontend does not call them and runner cannot consume the interview token endpoint shape. (<code>backend/src/routes/aiVideoInterview.routes.js</code>, <code>backend/src/controllers/aiVideoInterviewController.js</code>)</li>
+    </ul>
+  </div>
+
+  <h2>3. Repository and file inventory (important files)</h2>
+
+  <h3>Frontend (<code>HireBot_AI_Interview_Lab_Frontend</code>)</h3>
+  <table>
+    <tr><th>File</th><th>Actual responsibility (confirmed by source)</th></tr>
+    <tr><td><code>src/App.tsx</code></td><td>Routes: <code>/ai-video-interview/:token</code> -> <code>AiVideoInterviewPage</code>; <code>/livekit-lab</code> -> <code>LiveKitLabPage</code>.</td></tr>
+    <tr><td><code>src/pages/AiVideoInterviewPage.tsx</code></td><td>Main interview lifecycle: validate session, lobby, join VoiceKit, connect <code>LiveKitRoom</code>, stop recorder, chunk upload/finalize, capture-failed/upload-paused states. No screen-context/interview-engine calls.</td></tr>
+    <tr><td><code>src/components/ai-video/AiVideoLiveRoom.tsx</code></td><td>In-room UI; connects to LiveKit room; renders candidate/screen layout; registers compositor recorder; shows captions/state. Uses <code>useScreenShare</code>. No observer/context/engine calls.</td></tr>
+    <tr><td><code>src/components/ai-video/useScreenShare.ts</code></td><td>Publishes/unpublishes LiveKit <code>ScreenShare</code> video track (<code>getDisplayMedia</code>, <code>createScreenTracks</code>, <code>publishTrack</code>); handles ended/unpublished cleanup; does not touch mic/camera/room connection.</td></tr>
+    <tr><td><code>src/components/ai-video/useAiVideoCaptions.ts</code>, <code>transcriptSegments.ts</code></td><td>Caption/transcript handling for room UI/recording (present; main flow passes transcript on completion).</td></tr>
+    <tr><td><code>src/components/ai-video/useInterviewCompositorRecorder.ts</code></td><td>Local composite recording; receives local stream/candidate video/room and screen-share video ref.</td></tr>
+    <tr><td><code>src/lib/aiVideoInterviewApi.ts</code></td><td>Public main-interview API client: session/join/complete/chunk upload. No observer/context/intelligence endpoints.</td></tr>
+    <tr><td><code>src/lib/livekitLabApi.ts</code></td><td>Lab API client: create/candidate token/end session, screen context, interview configure/turn/state/reset. Uses <code>x-lab-session-control-key</code>.</td></tr>
+    <tr><td><code>src/pages/LiveKitLabPage.tsx</code></td><td>Manual lab UI: create/join room, screen share, poll screen context, configure/send interview turn, display decision/evidence. Observer is started manually outside UI.</td></tr>
+    <tr><td><code>src/pages/LiveKitLabPage.test.tsx</code>, <code>src/components/ai-video/AiVideoLiveRoom.screenShare.test.tsx</code>, <code>src/components/ai-video/useScreenShare.test.ts</code></td><td>Frontend tests present for lab page/screen-share behavior (not executed in this audit).</td></tr>
+  </table>
+
+  <h3>Backend (<code>HireBot_AI_Interview_Lab_Backend</code>)</h3>
+  <table>
+    <tr><th>File</th><th>Actual responsibility (confirmed by source)</th></tr>
+    <tr><td><code>src/app.js</code></td><td>Express app/CORS/JSON; mounts lab helper endpoints, lab LiveKit + screen/interview proxy endpoints, and <code>/api/ai-video-interview</code>.</td></tr>
+    <tr><td><code>src/routes/aiVideoInterview.routes.js</code></td><td>Main interview routes: session/join/complete/upload + lab-only <code>GET /observer-token/:token</code>, <code>GET /screen-context/:token</code>.</td></tr>
+    <tr><td><code>src/controllers/aiVideoInterviewController.js</code></td><td>Main interview handlers; observer-token/screen-context handlers delegate to services.</td></tr>
+    <tr><td><code>src/services/interviewService.js</code></td><td>Session validation, question plan, VoiceKit join/mint, stores <code>livekitRoomName</code> by decoding JWT payload (<strong>unverified</strong>), sets <code>voicekitSessionId=session.id</code>, returns <code>screenObservationSessionId=session.id</code>; upload/finalize; mints observer token for interview room.</td></tr>
+    <tr><td><code>src/services/sessionStore.js</code></td><td>JSON-file AI interview session store (<code>data/sessions.json</code>); stores hashed token + <code>rawTokenForLab</code> (lab convenience).</td></tr>
+    <tr><td><code>src/voicekit/voicekitClient.js</code></td><td>Single VoiceKit REST client (<code>getToken</code>, <code>outbound</code>, <code>end</code>, <code>hangup</code>, <code>stop</code>). Auth via <code>Authorization: Bearer VYOM_API_KEY</code>; host <code>LIVEKIT_EXTERNAL_SERVER</code>. No tool/webhook/callback APIs.</td></tr>
+    <tr><td><code>src/services/livekitLabService.js</code></td><td>Lab LiveKit room/token service: creates room via LiveKit server SDK, mints candidate/observer tokens, validates observer secret and session control key, status/end.</td></tr>
+    <tr><td><code>src/services/livekitLabStore.js</code></td><td>JSON-file lab session store (<code>data/livekit-lab-sessions.json</code>).</td></tr>
+    <tr><td><code>src/controllers/livekitLabController.js</code></td><td>Lab endpoints for session/token/status/end, screen-context/latest proxy, interview config/turn/state/reset, context-tool endpoint.</td></tr>
+    <tr><td><code>src/services/screenIntelligenceLabService.js</code></td><td>Server-side proxy to Python (<code>/api/sessions/{id}/context</code>, <code>/observation/latest</code>) with <code>x-screen-intelligence-secret</code>.</td></tr>
+    <tr><td><code>src/services/interviewIntelligenceLabService.js</code></td><td>In-memory per-session interview config/history/evidence; forwards turn to Python <code>/interview/turn</code>; stores interviewer question/evidence.</td></tr>
+    <tr><td><code>src/prompt/aiVideoPrompt.js</code></td><td>Builds VoiceKit <code>base_prompt</code> and metadata context (interview script/rules). No screen-tool contract.</td></tr>
+    <tr><td><code>tests/livekitLabService.test.js</code>, <code>tests/livekitLabSessionLifecycle.test.js</code>, <code>tests/livekitLabRoutes.test.js</code></td><td>Backend tests present for lab token grants/auth/lifecycle/routes (not executed in this audit).</td></tr>
+  </table>
+
+  <h3>Python Screen Intelligence (<code>HireBot_Screen_Intelligence</code>)</h3>
+  <table>
+    <tr><th>File</th><th>Actual responsibility (confirmed by source)</th></tr>
+    <tr><td><code>app/config.py</code></td><td>Env settings (sampling/queue/provider/LLM/lab observer/API secret/store limits). No hardcoded secrets.</td></tr>
+    <tr><td><code>app/main.py</code></td><td>FastAPI app; creates per-app <code>ObservationStore</code>, <code>QuestionCandidateContextBuilder</code>, <code>InterviewIntelligenceEngine</code>; includes health/observations/interview routers.</td></tr>
+    <tr><td><code>app/livekit_lab_runner.py</code></td><td>Manual observer runner: fetches lab observer token + polls lab status (observer-secret auth), connects <code>LiveKitFrameSource</code>, runs <code>ScreenIntelligenceService</code>; optional <code>--serve-api</code> starts FastAPI bound to <strong>same in-memory store/engine</strong>.</td></tr>
+    <tr><td><code>app/ingestion/livekit_frame_source.py</code></td><td>LiveKit room source; subscribes only to remote <code>SCREEN_SHARE</code> video tracks; converts frames to PIL; bounded buffer; handles track unsubscribed/unpublished/disconnect.</td></tr>
+    <tr><td><code>app/services/screen_intelligence.py</code></td><td>Pipeline: ingest -> sample -> change detect -> latest-frame queue -> provider analyze -> dedupe/context -> sink observation; counters/snapshot.</td></tr>
+    <tr><td><code>app/services/observation_store.py</code></td><td>Bounded in-memory session-scoped store for observations/change events; stale/end/retention handling. No raw screenshots.</td></tr>
+    <tr><td><code>app/services/context_builder.py</code></td><td>Builds bounded <code>QuestionCandidateContext</code> (no raw frames, no invention; stale/low-confidence safeguards).</td></tr>
+    <tr><td><code>app/api/observations.py</code></td><td>Auth (<code>x-screen-intelligence-secret</code>, fail-closed when unconfigured), session-id validation, latest/recent/changes/context endpoints.</td></tr>
+    <tr><td><code>app/api/interview.py</code></td><td>Auth + session-id match; POST <code>/api/sessions/{session_id}/interview/turn</code> -> engine.decide().</td></tr>
+    <tr><td><code>app/services/interview_intelligence.py</code></td><td>Rule-based decision engine with optional LLM (OpenAI-compatible chat completions) when key configured; uses screen context + transcript/JD/history; guardrails for stale/low-confidence/repeats.</td></tr>
+    <tr><td><code>app/providers/factory.py</code>, <code>openai_vision_provider.py</code>, <code>noop_provider.py</code></td><td>Vision provider selection (<code>noop</code>/<code>openai</code>) and implementation.</td></tr>
+    <tr><td><code>app/core/*</code></td><td>Frame/observation/context/interview models.</td></tr>
+    <tr><td><code>tests/*</code></td><td>Pytest coverage present for frame/models, health, observation API/store/context, interview API/engine, livekit frame source/runner, queue/sampling/change, service/provider (not executed in this audit).</td></tr>
+    <tr><td><code>_tmp_append.py</code></td><td>Scratch/leftover file at repo root (not part of runtime architecture).</td></tr>
+  </table>
+
+  <h2>4. Main interview versus LiveKit Lab</h2>
+  <table>
+    <tr><th>Capability</th><th>Main AI Interview</th><th>LiveKit Lab</th><th>Integration required</th></tr>
+    <tr>
+      <td>LiveKit session</td>
+      <td><strong>Yes.</strong> Frontend joins <code>LiveKitRoom</code> with VoiceKit token/wsUrl (<code>AiVideoInterviewPage.tsx</code> -> <code>joinAiVideoSession</code>). Backend mints token via <code>voicekit.getToken</code> (<code>interviewService.js</code>).</td>
+      <td><strong>Yes.</strong> Lab creates LiveKit room/token via LiveKit server SDK (<code>livekitLabService.createLabSession/issueCandidateToken</code>).</td>
+      <td>Reuse same room identity/mapping; decide canonical IDs. Observer can use server-SDK observer token for same room.</td>
+    </tr>
+    <tr>
+      <td>Screen-share publishing</td>
+      <td><strong>Yes.</strong> <code>useScreenShare</code> publishes <code>Track.Source.ScreenShare</code> in <code>AiVideoLiveRoom.tsx</code>.</td>
+      <td><strong>Yes.</strong> Same <code>useScreenShare</code> used by <code>LiveKitLabPage.tsx</code>.</td>
+      <td>None for publishing itself; observer must join same room/session.</td>
+    </tr>
+    <tr>
+      <td>Python observer</td>
+      <td><strong>No (not wired).</strong> No frontend/backend orchestration. Runner is hardcoded to lab observer-token/status endpoints.</td>
+      <td><strong>Manual/external.</strong> Runner fetches lab observer token and joins room; UI instructs operator.</td>
+      <td>Add main-interview observer orchestration/credential path compatible with runner or a new controlled runner entrypoint.</td>
+    </tr>
+    <tr>
+      <td>Vision analysis</td>
+      <td><strong>No direct integration.</strong> Main flow never invokes Python. Python supports <code>noop/openai</code> provider via config.</td>
+      <td><strong>Possible when runner + provider configured.</strong> Runner creates provider from settings and runs service.</td>
+      <td>Start observer for main interview session and configure real provider/runtime safely.</td>
+    </tr>
+    <tr>
+      <td>Observation storage</td>
+      <td><strong>No main-interview path.</strong> Python store is in-memory only.</td>
+      <td><strong>Yes in Python process memory.</strong> Runner sinks observations to store; serve-api exposes same store.</td>
+      <td>Define process model (shared API+observer) and lifecycle/cleanup.</td>
+    </tr>
+    <tr>
+      <td>Screen-context retrieval</td>
+      <td><strong>Backend endpoint exists, not used by frontend.</strong> <code>GET /api/ai-video-interview/screen-context/:token</code> (observer-secret) proxies Python by <code>session.id</code>.</td>
+      <td><strong>Yes (lab UI).</strong> Lab proxies context behind session control key/observer secret; frontend polls it.</td>
+      <td>Add secure backend path for main interview consumer (server-side/VoiceKit-capable) and/or session-authenticated route.</td>
+    </tr>
+    <tr>
+      <td>Candidate transcription</td>
+      <td><strong>Partial/local.</strong> Captions captured in frontend and sent as transcript on completion; no live backend turn ingestion.</td>
+      <td><strong>Manual input.</strong> Lab page manually submits transcript/answer to turn endpoint.</td>
+      <td>Real-time transcript event bridge (final candidate utterances) with dedupe.</td>
+    </tr>
+    <tr>
+      <td>Transcript-to-engine bridge</td>
+      <td><strong>No.</strong> No main interview calls to interview engine/turn endpoint.</td>
+      <td><strong>Manual.</strong> <code>postLiveKitLabInterviewTurn</code> called by <code>LiveKitLabPage.tsx</code>.</td>
+      <td>Backend-owned turn ingestion endpoint/service using real transcript events.</td>
+    </tr>
+    <tr>
+      <td>Interview intelligence</td>
+      <td><strong>No.</strong> Not invoked by main interview.</td>
+      <td><strong>Yes (manual lab flow).</strong> Python engine + backend proxy + lab UI.</td>
+      <td>Wire main interview turn decisions to engine with session mapping/auth.</td>
+    </tr>
+    <tr>
+      <td>Question delivery</td>
+      <td><strong>Static VoiceKit prompt only.</strong> No dynamic question injection.</td>
+      <td><strong>UI displays generated question only.</strong> No TTS/VoiceKit delivery.</td>
+      <td>Needs supported VoiceKit mechanism or alternative delivery channel (provider-dependent).</td>
+    </tr>
+    <tr>
+      <td>VoiceKit integration</td>
+      <td><strong>Yes for session mint only.</strong> <code>voicekitClient.getToken</code>; no callbacks/tool endpoints.</td>
+      <td><strong>No.</strong> Lab is independent of VoiceKit.</td>
+      <td>Confirm provider capabilities for tool/context injection/webhooks.</td>
+    </tr>
+    <tr>
+      <td>Lifecycle management</td>
+      <td><strong>Interview session lifecycle in JSON store.</strong> Join marks in-progress, finalize marks completed. Observer/session mapping not orchestrated.</td>
+      <td><strong>Lab session has create/status/end</strong> with control key/observer secret; runner polls status and stops.</td>
+      <td>Add observer start/stop tied to main interview start/end/disconnect; idempotent cleanup.</td>
+    </tr>
+  </table>
+
+  <h2>5. Confirmed working components</h2>
+  <table>
+    <tr><th>Component</th><th>Evidence</th><th>Status</th></tr>
+    <tr><td>Main interview session load/join/upload flow</td><td><code>AiVideoInterviewPage.tsx</code>, <code>aiVideoInterviewApi.ts</code>, <code>aiVideoInterview.routes.js</code>, <code>interviewService.js</code></td><td>Confirmed by source code</td></tr>
+    <tr><td>VoiceKit token mint client contract</td><td><code>voicekitClient.js</code> (Bearer <code>VYOM_API_KEY</code>, <code>/api/web-call/get-token</code>, error mapping); used by <code>interviewService.joinSession</code></td><td>Confirmed by source code (not live-called)</td></tr>
+    <tr><td>Main interview screen-share publish</td><td><code>useScreenShare.ts</code>, <code>AiVideoLiveRoom.tsx</code>. Tests: <code>useScreenShare.test.ts</code>, <code>AiVideoLiveRoom.screenShare.test.tsx</code></td><td>Confirmed by source code; tests present (not executed)</td></tr>
+    <tr><td>Main interview stores VoiceKit room name on join (best-effort, unverified decode)</td><td><code>interviewService.joinSession</code> decodes JWT payload <code>video.room</code>/<code>room</code> without verification; saves <code>session.livekitRoomName</code></td><td>Confirmed by source code</td></tr>
+    <tr><td>Main interview observer-token endpoint (observer-secret protected)</td><td><code>routes/aiVideoInterview.routes.js</code>, <code>controller.observerToken</code>, <code>service.issueObserverTokenForInterview</code> (requires known <code>livekitRoomName</code>, mints subscribe-only observer token)</td><td>Confirmed by source code</td></tr>
+    <tr><td>Main interview screen-context proxy endpoint (observer-secret protected)</td><td><code>controller.getScreenContext</code> -> <code>interviewService.assertObserverSecret</code> + <code>screenIntelligenceLabService.getQuestionCandidateContext(session.id)</code></td><td>Confirmed by source code</td></tr>
+    <tr><td>LiveKit lab session/token/status/end</td><td><code>livekitLabService.js</code>, <code>livekitLabStore.js</code>, <code>livekitLabController.js</code>, <code>app.js</code>. Tests: <code>livekitLabService.test.js</code>, <code>livekitLabSessionLifecycle.test.js</code></td><td>Confirmed by source code + tests present</td></tr>
+    <tr><td>LiveKit lab screen context & interview turn proxy APIs</td><td><code>app.js</code>, <code>livekitLabController.js</code>, <code>screenIntelligenceLabService.js</code>, <code>interviewIntelligenceLabService.js</code></td><td>Confirmed by source code</td></tr>
+    <tr><td>Python observer subscribes to screen-share only</td><td><code>LiveKitFrameSource._is_screen_share_video</code> checks <code>KIND_VIDEO</code> + <code>SOURCE_SCREENSHARE</code>; ignores others</td><td>Confirmed by source code</td></tr>
+    <tr><td>Python runner shared-store when serving API</td><td><code>run_livekit_lab</code> creates store; on <code>serve_api</code> sets <code>app.state.observation_store = store</code> and interview engine bound to same store/builder</td><td>Confirmed by source code</td></tr>
+    <tr><td>Python observation context API auth fail-closed</td><td><code>observations.require_api_secret</code> returns 503 when unconfigured, 401 on mismatch; used by observation/interview routes</td><td>Confirmed by source code</td></tr>
+    <tr><td>Python interview engine rule-based + optional LLM fallback</td><td><code>interview_intelligence.py</code> tries LLM when configured; falls back to deterministic rules and guardrails</td><td>Confirmed by source code</td></tr>
+    <tr><td>Automated test suites exist</td><td>Python <code>tests/test_*.py</code>, backend <code>tests/*.test.js</code>, frontend <code>*.test.ts(x)</code></td><td>Confirmed by source code (execution not run)</td></tr>
+  </table>
+
+  <div class="callout callout-yellow">
+    <strong>Not verified / no live evidence:</strong> real LiveKit room join with real credentials, real screen frames observed, real OpenAI vision analysis, real VoiceKit prompt/metadata consumption, real end-to-end screen-aware question asked by VoiceKit. No external providers were called during this audit.
+  </div>
+
+  <h2>6. Missing integration (precise gaps)</h2>
+  <ol>
+    <li><strong>Observer not started for main interview.</strong> Main interview frontend/backend never launch or request Python observer start. Python runner only knows lab endpoints (<code>/api/lab/livekit/sessions/{id}/observer-token</code> and <code>/status</code>) and expects a lab session ID, not an interview token.</li>
+    <li><strong>Session identity mismatch for emitted screen-context tool metadata.</strong> <code>interviewService.joinSession</code> sets <code>screen_context_tool_endpoint</code> to <code>/api/lab/livekit/sessions/${session.id}/interview/context-tool</code> and <code>screen_observation_session_id=session.id</code> (AI interview session). But that endpoint resolves via lab session store (<code>lksession-*</code>) and requires lab session control key or observer secret. Main interview session IDs are UUIDs in <code>sessions.json</code>. Result: endpoint is not callable for main interview as currently emitted.</li>
+    <li><strong>No secure main-interview-consumable screen context path for frontend/agent runtime.</strong> Main interview screen-context endpoint exists but requires <code>x-lab-observer-secret</code> (operator/server secret), not candidate session auth. Frontend main interview API client has no method for it.</li>
+    <li><strong>No transcript bridge to Interview Intelligence Engine.</strong> Main interview transcript is accumulated for recording/upload, not streamed as candidate-turn events to backend/engine. Backend has no live transcript-turn endpoint for AI interview sessions.</li>
+    <li><strong>No question-delivery path back to candidate/VoiceKit.</strong> Lab UI only displays decisions. Main interview has no mechanism to inject engine questions into VoiceKit/room. VoiceKit client supports only token/outbound/end/hangup/stop.</li>
+    <li><strong>No automatic observer lifecycle binding.</strong> No start on join, no stop on complete/disconnect/end, no duplicate-observer guard, no health/status tracking for main interview observer.</li>
+    <li><strong>Mapping/persistence gaps.</strong> <code>livekitRoomName</code> stored only after join and only from unverified JWT decode. No room SID. No persisted mapping table for observer state/process. Backend interview intelligence state is in-memory Map only.</li>
+    <li><strong>API/runner deployment model gap.</strong> Python context API and observer share memory only when runner starts with <code>--serve-api</code>. Running runner and API separately gives separate empty stores (per <code>main.py</code> design).</li>
+  </ol>
+
+  <h2>7. Security and reliability findings</h2>
+  <table>
+    <tr><th>Severity</th><th>Finding</th><th>Evidence</th><th>Practical impact</th></tr>
+    <tr><td><span class="bad">Critical</span></td><td>Room identity for observer minting is derived from an <strong>unverified</strong> LiveKit JWT payload decode.</td><td><code>interviewService.joinSession</code>: comment states token is not verified, only decoded; stores <code>session.livekitRoomName</code>; <code>issueObserverTokenForInterview</code> uses it for observer grant.</td><td>Mapping could be wrong/untrusted; no cryptographic proof of room/SID. Must use trusted VoiceKit response, server-side LiveKit API, or verified token.</td></tr>
+    <tr><td><span class="bad">High</span></td><td>Main interview screen-context endpoint is protected only by shared <code>LAB_OBSERVER_SECRET</code> and exposes session context by interview token lookup.</td><td><code>aiVideoInterview.routes.js</code> <code>/screen-context/:token</code> + controller <code>assertObserverSecret</code>; no candidate auth.</td><td>Secret holders/operators only (not browser) but secret reuse across services increases blast radius; if leaked, any session context can be queried.</td></tr>
+    <tr><td><span class="bad">High</span></td><td>No main-interview observer orchestration/auth path; runner hardcoded to lab endpoints.</td><td><code>livekit_lab_runner.py</code> fetches lab observer-token/status endpoints only.</td><td>Manual operator steps; easy misconfiguration; cannot safely automate for main interviews without code changes.</td></tr>
+    <tr><td><span class="bad">High</span></td><td>Screen-observation/interview state is in-memory only (Python store; backend interview history Map).</td><td><code>ObservationStore</code> in-memory; <code>interviewIntelligenceLabService.sessions = new Map()</code>; runner binds store in-process.</td><td>Restart loses context/history; multi-instance deployment breaks consistency; cannot audit/replay reliably.</td></tr>
+    <tr><td><span class="bad">High</span></td><td>No end-to-end evidence for real Vision/VoiceKit dynamic integration.</td><td>No live run performed; provider requires env keys; VoiceKit client has no tool/callback methods.</td><td>Product risk: "integrated" behavior may fail at runtime/provider boundary.</td></tr>
+    <tr><td><span class="warn">Medium</span></td><td>Metadata "screen context tool endpoint" is likely unusable as emitted.</td><td><code>interviewService.joinSession</code> emits lab context-tool path using AI interview session ID; lab auth requires lab session control/observer secret and lab session store ID.</td><td>VoiceKit/tool caller would get 401/404; creates false integration signal.</td></tr>
+    <tr><td><span class="warn">Medium</span></td><td>Observer-token endpoint for main interview returns observer JWT to secret holder.</td><td><code>issueObserverTokenForInterview</code> returns token; route protected by observer secret.</td><td>Expected for operator flow, but must remain server-side only; never expose to browser.</td></tr>
+    <tr><td><span class="warn">Medium</span></td><td>Lab backend stores <code>rawTokenForLab</code> in session JSON.</td><td><code>sessionStore.createSession</code> stores raw token and <code>listSessions</code> returns it.</td><td>Lab-only convenience but sensitive; not a production pattern.</td></tr>
+    <tr><td><span class="warn">Medium</span></td><td>CORS is permissive (<code>origin: true, credentials: true</code>).</td><td><code>backend/src/app.js</code></td><td>Acceptable for isolated lab; tighten for real deployment.</td></tr>
+    <tr><td><span class="warn">Medium</span></td><td>No dedupe/idempotency contract for transcript turn ingestion (bridge missing).</td><td>No transcript-turn endpoint in main flow; interview turn API appends unless caller manages dedupe.</td><td>Repeated partial/final transcript events can create duplicated turns and bad questions.</td></tr>
+    <tr><td><span class="warn">Medium</span></td><td>Duplicate observer prevention not implemented for main interview.</td><td>No observer registry/lock in interviewService; runner can be started multiple times manually.</td><td>Extra cost/load; duplicate observations.</td></tr>
+    <tr><td><span class="good">Low</span></td><td>Python <code>_tmp_append.py</code> scratch file present.</td><td>Repo file listing.</td><td>Hygiene only; no runtime effect.</td></tr>
+    <tr><td><span class="good">Low</span></td><td>Missing explicit rate/cost controls for Vision/LLM beyond timeout/retry/sampling.</td><td>Config has timeout/retries/sampling; no quota/budget guard.</td><td>Cost spikes on noisy screens/sessions.</td></tr>
+  </table>
+
+  <div class="callout callout-green">
+    <strong>Privacy notes (code-confirmed):</strong> Python stores structured observations only (no raw screenshots) in memory (<code>ObservationStore</code>); observation API returns observation/context objects only. Raw screenshots are not exposed by API. Screen-share is user-initiated (<code>getDisplayMedia</code>) and UI shows Share/Stop Sharing state. Transcript text is stored in local session result/upload flow on backend. Logs should still be reviewed for redaction before production.
+  </div>
+
+  <h2>8. Recommended target architecture (proposed, not implemented)</h2>
+  <div class="mermaid">
+flowchart LR
+    subgraph FE[Main Interview Frontend]
+        UI["AiVideoInterviewPage + AiVideoLiveRoom"]
+        CAP["Captions/Transcript events\n(candidate final turns)"]
+        SHARE["useScreenShare"]
+    end
+
+    subgraph BE[Backend - authoritative orchestrator]
+        JOIN["Join/Create interview session"]
+        MAP[("Session Mapping Store\ninterviewId, voicekitId, roomName, roomSid?\nobserverSessionId, observerState")]
+        OBS["Observer Orchestrator\nstart/stop/status/idempotent"]
+        TBR["Transcript Bridge Endpoint\n(final candidate turn + seq/id)"]
+        CTX["Screen Context Proxy\ninternal/service auth"]
+        TURN["Interview Turn Service\nhistory + dedupe + policy"]
+        DEL["Question Delivery Adapter\nVoiceKit-capable mechanism"]
+    end
+
+    subgraph PY[Python Screen Intelligence]
+        RUNNER["Observer Runner/API process"]
+        SRC["LiveKitFrameSource\nscreen-share only"]
+        SVC["ScreenIntelligenceService"]
+        STORE[("ObservationStore\nsame process as API")]
+        API["Observation + Interview APIs"]
+    end
+
+    subgraph EXT[External]
+        VK["VoiceKit/LiveKit"]
+    end
+
+    UI --> JOIN
+    JOIN --> VK
+    JOIN --> MAP
+    JOIN --> OBS
+    OBS -->|"mint observer token using trusted room identity"| VK
+    OBS --> RUNNER
+    RUNNER --> SRC --> VK
+    SRC --> SVC --> STORE
+    API --> STORE
+    SHARE --> VK
+    CAP -->|"final candidate utterance events"| TBR --> TURN
+    TURN --> CTX --> API
+    TURN --> API
+    TURN --> DEL --> VK
+  </div>
+  <p><strong>Design principles:</strong> backend owns mapping/orchestration; Python observer/API share one store process; only final candidate transcript turns trigger engine; VoiceKit integration only via proven provider capability; no unverified JWT trust; no shell-spawn from request handlers.</p>
+
+  <h2>9. Phase 5 implementation plan (consolidated)</h2>
+
+  <h3>Phase 5B — Canonical session mapping &amp; secure observer credentials</h3>
+  <ul>
+    <li><strong>Objective:</strong> Make main interview session the source of truth for room/observer/screen-context IDs.</li>
+    <li><strong>Repos:</strong> Backend (+ small Python runner contract adjustment).</li>
+    <li><strong>Likely files:</strong> <code>backend/src/services/interviewService.js</code>, <code>controllers/aiVideoInterviewController.js</code>, <code>routes/aiVideoInterview.routes.js</code>, <code>services/sessionStore.js</code> (or new mapping store/service), <code>services/livekitLabService.js</code> (reuse token mint helpers), <code>python/app/livekit_lab_runner.py</code>.</li>
+    <li><strong>Dependencies:</strong> Trusted room identity source (verified JWT claims or LiveKit/VoiceKit server response). Decide canonical screen-observation session ID (= interview session id recommended).</li>
+    <li><strong>Acceptance criteria:</strong> Backend can issue observer credentials for a main interview using trusted room identity; mapping persisted; runner can fetch creds/status for main-interview sessions (not only lab sessions); no unverified JWT trust.</li>
+    <li><strong>Runtime evidence required:</strong> Join interview -> mapping record created -> observer credential endpoint returns roomName/wsUrl/identity for that session (secrets redacted) -> invalid/ended session rejected.</li>
+  </ul>
+
+  <h3>Phase 5C — Observer orchestration &amp; lifecycle</h3>
+  <ul>
+    <li><strong>Objective:</strong> Automatically start/stop one observer per active interview.</li>
+    <li><strong>Repos:</strong> Backend, Python (runner entrypoint/service mode), deployment scripts/config.</li>
+    <li><strong>Likely files:</strong> new backend <code>observerOrchestrator</code> service, <code>interviewService.js</code> hooks (join/complete/expiry), <code>app/livekit_lab_runner.py</code> or new <code>main_interview_runner.py</code>, config/env docs.</li>
+    <li><strong>Dependencies:</strong> Phase 5B mapping; process supervisor (not raw request-shell). Shared store/API co-location decision.</li>
+    <li><strong>Acceptance criteria:</strong> One observer starts after successful join; duplicate start is idempotent; observer stops on interview end/session end/disconnect timeout; status observable; no orphan processes.</li>
+    <li><strong>Runtime evidence required:</strong> logs/health showing start/stop once; duplicate join does not spawn second observer; screen share start produces observations.</li>
+  </ul>
+
+  <h3>Phase 5D — Real transcript bridge (main interview -> engine)</h3>
+  <ul>
+    <li><strong>Objective:</strong> Feed final candidate transcript turns into Interview Intelligence with dedupe.</li>
+    <li><strong>Repos:</strong> Frontend, Backend (Python unchanged if API reused).</li>
+    <li><strong>Likely files:</strong> <code>frontend/src/components/ai-video/useAiVideoCaptions.ts</code>/<code>AiVideoLiveRoom.tsx</code>/<code>AiVideoInterviewPage.tsx</code>, <code>frontend/src/lib/aiVideoInterviewApi.ts</code>, backend new transcript-turn route/controller/service (or extend interview services), <code>interviewIntelligenceLabService.js</code> (or main-interview equivalent).</li>
+    <li><strong>Dependencies:</strong> Phase 5B mapping; clear speaker identity/final-vs-partial contract.</li>
+    <li><strong>Acceptance criteria:</strong> Only candidate final utterances create turns; duplicate events ignored by event id/seq; engine receives latest answer + current screen context + JD/skills/history/question.</li>
+    <li><strong>Runtime evidence required:</strong> test transcript event produces one stored turn and one engine decision; repeated same event does not duplicate.</li>
+  </ul>
+
+  <h3>Phase 5E — VoiceKit question delivery (provider-dependent)</h3>
+  <ul>
+    <li><strong>Objective:</strong> Deliver engine-selected question through a supported VoiceKit path.</li>
+    <li><strong>Repos:</strong> Backend (+ possibly provider-side config), minimal frontend only if fallback needed.</li>
+    <li><strong>Likely files:</strong> <code>backend/src/voicekit/voicekitClient.js</code> (only if confirmed API exists), new delivery adapter/service, <code>interviewService.js</code>/prompt metadata.</li>
+    <li><strong>Dependencies:</strong> <strong>VoiceKit provider confirmation</strong> (Section 10). Phase 5D.</li>
+    <li><strong>Acceptance criteria:</strong> When engine returns <code>should_speak=true</code>, question is delivered by supported VoiceKit mechanism; failures logged and interview continues safely.</li>
+    <li><strong>Runtime evidence required:</strong> live interview where a screen-grounded follow-up is spoken by VoiceKit agent (not browser TTS) with logs.</li>
+  </ul>
+
+  <h3>Phase 5F — Hardening, security, and E2E validation</h3>
+  <ul>
+    <li><strong>Objective:</strong> Make the integrated path safe and observable.</li>
+    <li><strong>Repos:</strong> All three.</li>
+    <li><strong>Likely files:</strong> auth/config/docs, tests across frontend/backend/python, logging/redaction.</li>
+    <li><strong>Dependencies:</strong> Phases 5B-5E.</li>
+    <li><strong>Acceptance criteria:</strong> auth on all context/observer endpoints; no secrets in browser/logs; stale-context handling; observer cleanup; cost/rate limits; E2E test plan executed.</li>
+    <li><strong>Runtime evidence required:</strong> passing automated tests + recorded manual E2E run: share screen, observe frames, context API returns non-stale context, transcript turn triggers decision, VoiceKit asks follow-up.</li>
+  </ul>
+
+  <h2>10. VoiceKit external dependency report</h2>
+
+  <h3>Confirmed by source code (current repo)</h3>
+  <ul>
+    <li>VoiceKit REST client supports only: <code>POST /api/web-call/get-token</code>, <code>POST /api/call/outbound</code>, <code>POST /api/call/end</code>, <code>POST /api/call/hangup</code>, <code>POST /api/call/stop</code>. (<code>backend/src/voicekit/voicekitClient.js</code>)</li>
+    <li><code>joinSession</code> sends metadata containing <code>context.base_prompt</code>, <code>interview_prompt</code>, and custom fields: <code>screen_observation_session_id</code>, <code>screen_context_tool_endpoint</code>, <code>screen_context_note</code>. (<code>backend/src/services/interviewService.js</code>)</li>
+    <li>No VoiceKit webhook/callback handler exists in backend routes/controllers. (<code>app.js</code>, routes/controllers)</li>
+    <li>No tool/function registration API, no prompt-update API, no message-injection API, no turn-interruption API in code.</li>
+  </ul>
+
+  <h3>Capability assessment</h3>
+  <table>
+    <tr><th>Option</th><th>Status</th><th>Evidence / note</th></tr>
+    <tr><td>1. VoiceKit custom tool/function that retrieves current interview context</td><td><span class="warn">Unknown / Requires VoiceKit provider confirmation</span></td><td>No client method or config in repo. Metadata hints at a tool endpoint, but no provider contract proven.</td></tr>
+    <tr><td>2. Supported dynamic context/prompt update API</td><td><span class="warn">Unknown / Requires VoiceKit provider confirmation</span></td><td>No endpoint/client/config in repo.</td></tr>
+    <tr><td>3. Supported programmatic question/message injection</td><td><span class="warn">Unknown / Requires VoiceKit provider confirmation</span></td><td>No endpoint/client/config in repo.</td></tr>
+    <tr><td>4. Provider-side agent implementation/integration change</td><td><span class="warn">Unknown / Requires VoiceKit provider confirmation</span></td><td>External to this repo; only metadata can be shaped now.</td></tr>
+  </table>
+
+  <div class="callout callout-yellow">
+    <strong>Possible now (without unproven provider features):</strong> Mint VoiceKit session with static prompt/metadata; run Python screen observer and generate screen-context/next-question decisions in our own services (lab/manual path); expose context/decision endpoints server-side (partially implemented).
+    <br/><br/>
+    <strong>Not possible to claim now:</strong> VoiceKit agent dynamically calling our context tool; VoiceKit agent accepting injected follow-up questions from Interview Intelligence Engine; real-time screen-aware question delivery through VoiceKit in the main interview.
+  </div>
+
+  <h3>Exact provider confirmation/documentation needed before Phase 5E</h3>
+  <ul>
+    <li>VoiceKit API docs for tool/function calling (schema, auth headers VoiceKit will send, request/response contract, timeout/retry behavior).</li>
+    <li>Whether VoiceKit can fetch a per-session HTTPS tool endpoint during an active web-call/session.</li>
+    <li>Whether dynamic prompt/context update is supported mid-session; endpoint, payload, timing, and consistency guarantees.</li>
+    <li>Whether programmatic agent message/question injection is supported; endpoint/payload and whether it interrupts current speech.</li>
+    <li>Webhook/callback events available (turn started/ended, transcript final/partial, agent speaking state, call ended) with schemas and auth.</li>
+    <li>How to obtain trusted LiveKit room name/SID from VoiceKit token/session response (to avoid unverified JWT decode).</li>
+    <li>Security model for tool callbacks (recommended auth: HMAC signature / mTLS / static secret headers / IP allowlist).</li>
+  </ul>
+  <p class="small"><strong>Note:</strong> Browser SpeechSynthesis must not be counted as real VoiceKit integration.</p>
+
+  <h2>11. Final go/no-go recommendation</h2>
+  <div class="callout callout-green">
+    <strong>GO next (safe, evidence-aligned):</strong>
+    <ol>
+      <li><strong>Phase 5B</strong> (mapping + trusted room identity + observer credential path for main interview). Removes hardcoded lab-only runner mismatch and unverified JWT room-name mapping.</li>
+      <li><strong>Phase 5C</strong> (observer orchestration/lifecycle) only after 5B, with idempotent process control and no request-handler shell execution.</li>
+      <li><strong>Phase 5D</strong> (transcript bridge) after 5B, with explicit final-candidate-turn contract and dedupe tests.</li>
+    </ol>
+  </div>
+  <div class="callout callout-red">
+    <strong>NO-GO (for now):</strong>
+    <ul>
+      <li>Do <strong>not</strong> claim end-to-end screen-aware VoiceKit interviewing is complete.</li>
+      <li>Do <strong>not</strong> implement Phase 5E question injection until VoiceKit provider confirms a supported tool/prompt-update/message-injection mechanism and callback auth.</li>
+      <li>Do <strong>not</strong> use browser SpeechSynthesis as a substitute for VoiceKit delivery.</li>
+      <li>Do <strong>not</strong> trust decoded-but-unverified JWT payload as authoritative room identity.</li>
+      <li>Do <strong>not</strong> run observer/API as separate processes without a shared persistence/store design (current in-memory store would split state).</li>
+    </ul>
+  </div>
+
+  <p><strong>Bottom line:</strong> The lab foundation is real and useful, but the main AI interview is only <em>screen-share publish capable</em> today; it is not yet screen-observation/context/engine/VoiceKit-question integrated end-to-end.</p>
+
+  <hr style="margin:32px 0; border:none; border-top:1px solid var(--line);" />
+  <p class="small">Report generated as a read-only audit artifact. No source code, dependencies, or runtime state were changed during the audit. Tests were not executed; test presence/coverage was inferred from source file names and sampled test contents.</p>
+</div>
+</body>
+</html>

@@ -8,8 +8,21 @@ function getConfig() {
   return { baseUrl, apiSecret };
 }
 
-function assertConfigured() {
-  const { baseUrl, apiSecret } = getConfig();
+function resolveBaseUrlForSession(sessionId) {
+  // Prefer per-session observer API (multi-session safe). Fall back to global configured URL.
+  try {
+    const orch = require("./observerOrchestrationService");
+    const bySession = orch.getObserverApiBaseUrlForSession(sessionId);
+    if (bySession) return bySession;
+  } catch (_err) {
+    // ignore; fallback below
+  }
+  return getConfig().baseUrl;
+}
+
+function assertConfigured(sessionId) {
+  const { apiSecret } = getConfig();
+  const baseUrl = resolveBaseUrlForSession(sessionId);
   if (!baseUrl || !apiSecret) {
     const err = new Error("Screen intelligence service is not configured.");
     err.statusCode = 503;
@@ -19,8 +32,8 @@ function assertConfigured() {
   return { baseUrl, apiSecret };
 }
 
-async function fetchJson(pathname) {
-  const { baseUrl, apiSecret } = assertConfigured();
+async function fetchJson(sessionId, pathname) {
+  const { baseUrl, apiSecret } = assertConfigured(sessionId);
   const url = `${baseUrl}${pathname}`;
   try {
     const resp = await axios.get(url, {
@@ -39,13 +52,13 @@ async function fetchJson(pathname) {
 }
 
 async function getQuestionCandidateContext(sessionId) {
-  const { status, data } = await fetchJson(`/api/sessions/${encodeURIComponent(sessionId)}/context`);
+  const { status, data } = await fetchJson(sessionId, `/api/sessions/${encodeURIComponent(sessionId)}/context`);
   if (status === 404) {
     return { success: false, unavailable: true, reason: "session_not_found", sessionId };
   }
   if (status < 200 || status >= 300) {
     const err = new Error((data && data.detail) || "Screen intelligence context request failed.");
-    err.statusCode = status === 401 ? 502 : 502;
+    err.statusCode = 502;
     err.code = "SCREEN_INTELLIGENCE_BAD_RESPONSE";
     throw err;
   }
@@ -53,7 +66,7 @@ async function getQuestionCandidateContext(sessionId) {
 }
 
 async function getLatestObservation(sessionId) {
-  const { status, data } = await fetchJson(`/api/sessions/${encodeURIComponent(sessionId)}/observation/latest`);
+  const { status, data } = await fetchJson(sessionId, `/api/sessions/${encodeURIComponent(sessionId)}/observation/latest`);
   if (status === 404) {
     return { success: false, unavailable: true, reason: "session_not_found", sessionId };
   }
@@ -68,6 +81,8 @@ async function getLatestObservation(sessionId) {
 
 module.exports = {
   getConfig,
+  resolveBaseUrlForSession,
+  assertConfigured,
   getQuestionCandidateContext,
   getLatestObservation,
 };
