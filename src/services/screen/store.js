@@ -5,6 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { mkdirSync } = require('node:fs');
 const path = require('node:path');
 
+const QUESTION_TTL_MS = 90000;
 const dir = path.join(__dirname, '../../../data');
 mkdirSync(dir, { recursive: true });
 const db = new DatabaseSync(
@@ -27,7 +28,7 @@ db.exec(`
 function recent(id) {
   db.prepare(
     "UPDATE questions SET status='expired' WHERE session=? AND status='ready' AND created<?",
-  ).run(id, Date.now() - 90000);
+  ).run(id, Date.now() - QUESTION_TTL_MS);
   const events = db
     .prepare(
       'SELECT captured,seq,observation,summary FROM captures WHERE session=? ORDER BY captured DESC,rowid DESC LIMIT 8',
@@ -62,16 +63,8 @@ function save(id, share, seq, captured, result, questions) {
   return false;
 }
 
-function confirmSpoken(id, spoken) {
-  if (spoken) {
-    db.prepare(
-      "UPDATE questions SET status='asked' WHERE session=? AND id=? AND status='delivered'",
-    ).run(id, spoken);
-  }
-}
-
 function nextQuestion(id, share, turn) {
-  const cutoff = Date.now() - 90000;
+  const cutoff = Date.now() - QUESTION_TTL_MS;
   const previous = db.prepare('SELECT * FROM questions WHERE session=? AND turn=?').get(id, turn);
   if (previous) {
     if (previous.status === 'delivered' && previous.share === share && previous.created >= cutoff)
@@ -95,4 +88,4 @@ function nextQuestion(id, share, turn) {
   return selected;
 }
 
-module.exports = { recent, expire, save, confirmSpoken, nextQuestion };
+module.exports = { QUESTION_TTL_MS, recent, expire, save, nextQuestion };

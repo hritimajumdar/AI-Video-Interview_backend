@@ -5,7 +5,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { getSessionByToken, getSessionById, saveSession, createSession, listSessions } = require('./sessionStore');
 const { buildQuestionPlan } = require('../prompt/aiVideoQuestions');
-const { buildWebrtcInterviewContext } = require('../prompt/aiVideoPrompt');
+const { buildInterviewContext } = require('../prompt/aiVideoPrompt');
 const { evaluateSessionWindow } = require('../prompt/aiVideoSessionPolicy');
 const voicekit = require('../voicekit/voicekitClient');
 const { resolveTrustedLivekitRoomIdentity } = require('../voicekit/livekitRoomIdentity');
@@ -92,21 +92,16 @@ async function joinSession(token) {
   const plan = ensurePlan(session);
   const companyName = session.companyName || process.env.COMPANY_NAME || '';
   const hiringClientName = session.hiringClientName || '';
-  const context = buildWebrtcInterviewContext({ session, plan, companyName, hiringClientName, env: process.env });
 
   // Real VoiceKit token mint
   const assistantId = process.env.LIVEKIT_WEBRTC_INTERVIEW_ASSISTANT_ID || process.env.LIVEKIT_DEFAULT_ASSISTANT_ID;
   const userId = process.env.LIVEKIT_USER_ID;
   const metadata = {
     session_id: session.id,
-    base_prompt: context.interviewPrompt,
     context: {
-      ...context.metadata.context,
+      ...buildInterviewContext({ session, companyName, hiringClientName }),
       session_id: session.id,
       room_id: session.roomId,
-      question_count: plan.questions.length,
-      base_prompt: context.interviewPrompt,
-      interview_prompt: context.interviewPrompt,
     },
   };
   require('./screen/log')(session.id, 'voicekit_join', { assistantSuffix: assistantId?.slice(-6), questions: plan.questions.length });
@@ -220,6 +215,10 @@ function abortUpload(token, uploadId) {
 
 async function finalizeUpload(token, uploadId, { transcriptText = '' } = {}) {
   const session = requireSession(token);
+  // The client retries when the first response is lost. The upload is gone by then.
+  if (session.status === 'completed' && session.result) {
+    return { success: true, score: session.result.score, verdict: session.result.verdict, videoS3Key: null, transcriptS3Key: null };
+  }
   const metaFile = metaPath(session, uploadId);
   if (!fs.existsSync(metaFile)) throw Object.assign(new Error('Upload not found; start the upload again.'), { statusCode: 404, code: 'AI_UPLOAD_NOT_FOUND' });
   const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
@@ -320,30 +319,23 @@ function getActiveInterviewSessionById(sessionId) {
   return session;
 }
 
-const prototypeTools = new Set(['start_screen_analysis', 'get_screen_question', 'stop_screen_analysis']);
+// VoiceKit has one tool. Sharing and unsharing the screen start and stop analysis.
+const VOICE_TOOL = 'get_screen_question';
 
-function runPrototypeTool(tool) {
+function runPrototypeTool() {
   const ids = controls.interviewConnections().filter(getActiveInterviewSessionById);
   if (ids.length > 1) {
     throw Object.assign(new Error('Multiple interviews sharing. Use one interview in prototype mode.'), { statusCode: 409 });
   }
-  if (!ids.length) {
-    if (tool === 'get_screen_question') {
-      const guidance = { action: 'wait', should_speak: false, question: null, question_id: null };
-      return { success: true, guidance, decision: guidance, screen_context_available: false, screen_context: { status: 'inactive' } };
-    }
-    return tool === 'stop_screen_analysis' ? { active: false }
-      : { active: false, reason: 'Waiting for screen sharing' };
-  }
-  const { session_id, ...result } = controls.call(ids[0], tool, {});
-  return result;
+  return controls.call(ids[0] || '-', VOICE_TOOL);
 }
 
 async function runVoiceTool({ body = {}, headers = {}, tool } = {}) {
-  if (require('./screen/prototype').enabled() && prototypeTools.has(tool)) {
-    return runPrototypeTool(tool);
+  // The legacy guidance route passes no tool name and always needs the secret.
+  if (tool && tool !== VOICE_TOOL) {
+    throw Object.assign(new Error('Unknown screen tool'), { statusCode: 404, code: 'UNKNOWN_TOOL' });
   }
-  tool ??= 'get_screen_question';
+  if (tool && require('./screen/prototype').enabled()) return runPrototypeTool();
   const providedSecret = headers['x-voicekit-webhook-secret'] || headers['x-webhook-secret'] || (typeof headers.authorization === 'string' && headers.authorization.startsWith('Bearer ') ? headers.authorization.slice(7) : '');
   assertVoicekitWebhookSecret(providedSecret);
 
@@ -356,7 +348,6 @@ async function runVoiceTool({ body = {}, headers = {}, tool } = {}) {
     throw err;
   }
 
-  if (tool !== 'get_screen_question') return controls.call(session.id, tool, body);
   const answer = String(body.candidate_answer || body.latest_candidate_answer || body.transcript_text || '').trim().slice(0, 4000);
   if (answer && session.transcriptHistory?.at(-1)?.text !== answer) {
     session.transcriptHistory = [...(session.transcriptHistory || []), {
@@ -364,7 +355,7 @@ async function runVoiceTool({ body = {}, headers = {}, tool } = {}) {
     }].slice(-60);
     saveSession(session);
   }
-  return controls.call(session.id, tool, body);
+  return controls.call(session.id, VOICE_TOOL, body);
 }
 
 async function recordCandidateTranscript(token, body = {}) {

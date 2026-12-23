@@ -129,9 +129,8 @@ exports.voicekitGuidanceWebhook = async (req, res) => {
     if (req.params && req.params.sessionId && !body.session_id && !body.sessionId) body.session_id = req.params.sessionId;
     if (req.query && req.query.session_id && !body.session_id && !body.sessionId) body.session_id = String(req.query.session_id);
     const result = await svc.runVoiceTool({ body, headers: req.headers || {}, tool: req.params.tool });
-    res.locals.screenContext = result.screen_context?.status;
-    res.locals.questionAction = result.guidance?.action;
-    res.locals.analysisActive = result.active;
+    res.locals.screenContext = result.status;
+    res.locals.questionAsked = !!result.question;
     res.locals.screenId = String(body.session_id || body.sessionId || body.interview_session_id || body.interviewSessionId || '-');
     res.json(result);
   } catch (err) {

@@ -5,12 +5,14 @@ const available = () => Boolean(key());
 
 const instructions = require('../../prompt/screenAnalysis');
 
-async function analyze(image, context, demo, signal) {
+// images are consecutive screenshots, oldest first.
+async function analyze(images, context, demo, signal) {
   if (demo) {
-    const first = !context.events.length;
+    const first = !context.steps.length;
     return {
       view: 'editor',
       observation: first ? 'Simulated · Added offset pagination' : 'Simulated · Reviewing query results',
+      action: first ? 'Simulated · Wrote the query' : null,
       summary: 'Fixture only · The sample API uses LIMIT and OFFSET.',
       question: first ? 'How would a large offset affect query performance?' : null,
     };
@@ -29,10 +31,10 @@ async function analyze(image, context, demo, signal) {
           role: 'user',
           content: [
             { type: 'text', text: JSON.stringify(context) },
-            {
+            ...images.map((image) => ({
               type: 'image_url',
               image_url: { url: 'data:image/jpeg;base64,' + image.toString('base64') },
-            },
+            })),
           ],
         },
       ],
@@ -57,6 +59,7 @@ async function analyze(image, context, demo, signal) {
   return {
     view: ['editor', 'empty_editor', 'terminal', 'interview', 'other', 'unclear'].includes(data.view) ? data.view : 'unclear',
     observation: data.observation.slice(0, 600),
+    action: typeof data.action === 'string' ? data.action.trim().slice(0, 400) || null : null,
     summary: data.summary.slice(0, 1200),
     question: question.endsWith('?') && question.length <= 320 ? question : null,
   };

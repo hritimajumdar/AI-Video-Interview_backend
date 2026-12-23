@@ -6,7 +6,7 @@ const vision = require('./vision');
 const logScreen = require('./log');
 
 // A connection means the candidate is sharing a window for analysis.
-// A separate analysis run exists only between the start and stop tools.
+// Interview analysis runs for the whole share. The screen lab starts and stops it by hand.
 const connections = new Map();
 
 function disconnect(id) {
@@ -33,9 +33,8 @@ function connect(id, options, response) {
       id,
       share: run?.share,
       error: run?.error || connection.error,
-      questionReady: options.practical && run?.questionReady ? true : undefined,
+      questionReady: (options.practical && run?.questionReady) || undefined,
       describeRequest: options.practical ? run?.describeRequest : undefined,
-      view: options.practical && !run?.error ? run?.view : undefined,
       paused: run?.paused,
       intervalMs: screen.intervalMs,
       // Candidates must never receive the interviewer's saved questions.
@@ -47,7 +46,7 @@ function connect(id, options, response) {
   const connection = { ...options, sendStatus, end: () => response.end() };
   connections.set(id, connection);
   logScreen(id, 'screen_connected', { lab: options.lab, practical: options.practical });
-  // A live interview share starts the same tool as VoiceKit. Repeated starts reuse the run.
+  // A live interview share starts analysis immediately. Repeated starts reuse the run.
   if (options.practical) {
     try {
       call(id, 'start_screen_analysis', {}, 'share');
@@ -70,7 +69,7 @@ function call(id, tool, body = {}, source = 'webhook') {
   const name = tool.slice(0, 64);
   try {
     const result = execute(id, tool, body, source);
-    logScreen(id, 'tool', { source, name, active: result.active, action: result.guidance?.action,
+    logScreen(id, 'tool', { source, name, active: result.active, screen: result.status, asked: !!result.question,
       reason: result.reason });
     return result;
   } catch (error) {
@@ -111,25 +110,10 @@ function execute(id, tool, body, source) {
     case 'get_screen_question': {
       const turn = String(body.turn_id || randomUUID()).slice(0, 128);
       const run = screen.current(id);
-      const spoken = String(body.spoken_question_id || '');
       const describe = source === 'webhook' && Date.now() < run?.describeUntil;
-      const result = screen.guidance(id, turn, spoken, describe);
-      if (source === 'webhook') {
-        result.screen_context = screen.screenContext(run);
-        if (describe && result.screen_context.status === 'ready') {
-          result.screen_answer = result.screen_context.latest_observation;
-        }
-        logScreen(id, 'screen_context_returned', {
-          describe,
-          frame: result.screen_context.frame, ageSeconds: result.screen_context.age_seconds, updating: result.screen_context.updating,
-          view: result.screen_context.view, status: result.screen_context.status,
-        });
-        result.screen_context_available = result.screen_context.status === 'ready';
-      }
-      if (run && result.guidance.action === 'ask') {
-        run.questionReady = false;
-        logScreen(id, 'question_delivered', { source, questionId: result.guidance.question_id });
-      }
+      const result = screen.reply(id, turn, describe);
+      // No fresh question remains after this, so the next one must be announced.
+      if (result.status === 'ready' && !describe) run.questionReady = 0;
       connection?.sendStatus();
       return result;
     }

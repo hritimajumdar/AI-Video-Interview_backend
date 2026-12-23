@@ -15,7 +15,7 @@ function createApp() {
     logScreen('-', 'webhook_received', info);
     res.once('finish', () => logScreen(res.locals.screenId || '-', 'webhook_finished', {
       ...info, status: res.statusCode, code: res.locals.webhookError,
-      context: res.locals.screenContext, action: res.locals.questionAction, active: res.locals.analysisActive,
+      context: res.locals.screenContext, asked: res.locals.questionAsked,
     }));
     if (req.method !== 'POST') return res.set('Allow', 'POST').status(405).json({ message: 'Use POST for VoiceKit tools.' });
     next();

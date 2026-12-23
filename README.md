@@ -16,9 +16,9 @@ Restart sharing after resolving a permanent provider error.
 ## Follow one screenshot through the backend
 
 1. The consenting browser opens `POST /api/screen/events`. The server sends status updates over this open HTTP response (server-sent events). Live interview sharing immediately invokes the Start handler.
-2. A Start tool call creates a run ID. The browser takes one picture immediately, then checks every `SCREEN_CAPTURE_INTERVAL_MS` milliseconds (default 1000, allowed 1000–60000). Restart the backend after changing the value.
+2. Starting analysis creates a run ID. The browser takes one picture immediately, then checks every `SCREEN_CAPTURE_INTERVAL_MS` milliseconds (default 1000, allowed 1000–60000). Restart the backend after changing the value.
 3. `src/routes/screen.js` checks the interview token, active run ID and increasing frame number. `POST /api/screen/frames` accepts a JPEG up to 3 MiB. HTTP 202 means accepted, not yet analyzed.
-4. `src/services/screen/analysis.js` analyzes up to two live frames concurrently and keeps only the latest waiting frame. A newer image replaces the waiting one. `vision.js` combines the image, practical task, recent observations and answers using `src/prompt/screenAnalysis.js`.
+4. `src/services/screen/analysis.js` runs one analysis at a time, so each continues from the last. Images that arrive meanwhile (the newest five) go together, in order, in the next request. `vision.js` combines them with the practical task, summary, recent steps and answers using `src/prompt/screenAnalysis.js`.
 5. `store.js` saves observations, summaries and questions in SQLite at `data/screen.sqlite`. They persist until manually removed. This service keeps image bytes in memory only. Interview recordings and provider retention are separate.
 6. `controls.js` handles tools for both the developer lab and the voice webhook. Stop cancels work and expires ready questions. Closing the control connection also stops analysis. An idle run expires after 35 seconds or three configured intervals, whichever is longer.
 
@@ -26,29 +26,41 @@ Use one Node process for the prototype. After a server restart, reconnect the sc
 
 ## Live practical interviews
 
-Start a new session with the practical plan. Share a sample window. The browser sends share start, question availability and stop notices over LiveKit `lk.chat`. Confirm readiness aloud if the deployed assistant does not accept text. The assistant must have all three POST tools attached and receive the interview prompt and session ID. Existing sessions retain their saved plans.
+Start a new session with the practical plan. Share a sample window. The browser sends share start, question availability and stop notices over LiveKit `lk.chat`. Confirm readiness aloud if the deployed assistant does not accept text. The assistant must have the `get_screen_question` POST tool attached and its prompt set in the VoiceKit dashboard. That prompt is the only source of interviewer instructions: the backend sends candidate and role details but no prompt. The saved question plan is not sent to the interviewer. It only gives screen analysis its task. The current dashboard prompt calls the tool without arguments, which needs `VOICEKIT_SCREEN_PROTOTYPE=true`. Existing sessions retain their saved plans.
 
-The backend starts analysis immediately on a practical share. VoiceKit Start reuses that run. Disconnecting stops active processing. A proxy must close upstream event streams when the browser disconnects. Unchanged frames can be skipped for up to 15 seconds.
+The backend starts analysis immediately on a practical share. Stopping the share or ending the call stops it. A proxy must close upstream event streams when the browser disconnects. Unchanged frames can be skipped for up to 15 seconds.
 
-## Register the three VoiceKit tools
+## Register the VoiceKit tool
 
-Match `webhook_received` and `webhook_finished` by request ID. Check for HTTP 200 and a `tool` line with `source=webhook` for each tool. A 401 means authentication failed, a 404 can indicate an unknown tool or inactive session, and 405 requires POST. Delivery to VoiceKit does not prove playback. Verify spoken content against the assistant transcript.
+Match `webhook_received` and `webhook_finished` by request ID. Check for HTTP 200 and a `tool` line with `source=webhook`. A 401 means authentication failed, a 404 can indicate an unknown tool or inactive session, and 405 requires POST. Delivery to VoiceKit does not prove playback. Verify spoken content against the assistant transcript.
 
 VoiceKit is the only interviewer voice. The browser sends a readiness notification over LiveKit chat. VoiceKit calls get_screen_question at a pause and speaks the returned question. The browser never reads questions aloud.
 
 The backend terminal prints one timestamped JSON line per screen tool invocation reaching the controls, accepted screenshot (at most once per second by default), and newly saved question. Match events by the shortened session ID and frame number. Question text appears in logs, so treat terminal output as interview data. Screenshot bytes and candidate answers are excluded.
 
-All three use POST under `/api/ai-video-interview/webhook/`. Configure each tool in the assistant with the corresponding path below. For a single local interview set `VOICEKIT_SCREEN_PROTOTYPE=true` and restart the backend. Send empty POSTs with no custom headers, parameters or body. Anyone with the URL can control analysis and retrieve questions. The backend selects the only consenting interview sharing a screen and returns 409 for multiple shares. Production disables this mode.
+Configure one tool in the assistant: POST `/api/ai-video-interview/webhook/get_screen_question`. Remove `start_screen_analysis` and `stop_screen_analysis` if they are still attached; the backend answers them with 404. For a single local interview set `VOICEKIT_SCREEN_PROTOTYPE=true` and restart the backend. Send an empty POST with no custom headers, parameters or body. Anyone with the URL can retrieve questions and screen summaries. The backend selects the only consenting interview sharing a screen and returns 409 for multiple shares. Production disables this mode.
 
 For authenticated mode supply `X-Voicekit-Webhook-Secret` from the server-side `VOICEKIT_WEBHOOK_SECRET` setting. Never put it in frontend code.
 
 | Tool and path suffix | When to call | Outcome |
 | --- | --- | --- |
-| `start_screen_analysis` | After the candidate starts sharing | Returns active and intervalMs. If active is false, wait for sharing and retry. |
-| `get_screen_question` | At a conversation break | Read guidance.action. Speak guidance.question only on ask. On wait, allow more time. |
-| `stop_screen_analysis` | When the task ends | Returns active false. Screen sharing continues. |
+| `get_screen_question` | At a conversation break | Speak `question` once if it is not null. Otherwise allow more time. |
 
-In authenticated mode send JSON with `session_id` from the interview metadata. For the question tool also supply a unique `turn_id`, reusing it on retries. Include optional `candidate_answer` and confirm the last question actually spoken using `spoken_question_id`. A prepared question expires after 90 seconds. The previous `voicekit-guidance` URL remains an alias for the question tool.
+The reply always has these five fields:
+
+```json
+{
+  "status": "ready",
+  "question": "Why did you use a Set?",
+  "screen": "Editor shows findDuplicates using a Set.",
+  "steps": ["9s ago: Wrote a nested loop.", "3s ago: Replaced the loop with a Set."],
+  "summary": "Created the function, then added duplicate tracking."
+}
+```
+
+`status` is `ready`, `pending` (no screenshot analyzed yet), `inactive` (no screen shared) or `unavailable` (analysis failed or is out of date). The other fields are null unless it is `ready`.
+
+In authenticated mode send JSON with `session_id` from the interview metadata. Also supply a unique `turn_id`, reusing it on retries. Include optional `candidate_answer`. A prepared question expires after 90 seconds. After one is delivered, no new question is prepared for 30 seconds, and only an editor or terminal view produces questions. When the transcript shows the candidate asking about their screen, the browser sends one screen update, and for 12 seconds the tool returns `screen` without a question. The waiting question is kept. The previous `voicekit-guidance` URL remains an alias for the question tool.
 
 The local panel calls `POST /api/screen/tools/<tool>` with the lab session ID instead of a VoiceKit secret. This route is restricted to the local development origin and cannot control candidate sessions. Run `npm test` for the API tests.
 
@@ -58,7 +70,7 @@ Self-running local backend for the AI video interview flow. It uses the **real V
 
 ## What is real vs local
 
-- Real: VoiceKit token mint (`voicekitClient.js`), LiveKit room token returned to frontend, prompt/metadata sent to VoiceKit assistant.
+- Real: VoiceKit token mint (`voicekitClient.js`), LiveKit room token returned to frontend, candidate and role metadata (no prompt) sent to VoiceKit assistant.
 - Local: session store (`data/sessions.json`), uploads (`uploads/`), no MongoDB, no S3, no tenant auth.
 
 ## Setup
@@ -118,4 +130,4 @@ Use the returned `interviewUrl` in the frontend.
 
 - Do not commit real secrets. `.env` is local only.
 - Production has Mongo/tenant/S3/workflow guards; this lab intentionally removes them for isolated testing.
-- The VoiceKit assistant behavior (speech, transcription, end-call tool) is controlled by the VoiceKit assistant config + the prompt metadata sent by this backend.
+- The VoiceKit assistant behavior (speech, transcription, end-call tool) is controlled by the VoiceKit assistant config and its dashboard prompt.

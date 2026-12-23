@@ -166,6 +166,26 @@ function selectCoverageSubset(items, candidateId, target = AI_ROTATION_TARGET) {
   return available.filter((_, index) => chosen.has(index)).map((q) => q.text);
 }
 
+// The screen-sharing exercise: from the question asking the candidate to share
+// through the one asking them to stop. Null unless both are present in order.
+function practicalBlock(texts) {
+  const stop = texts.findIndex((text) => /\bstop (?:screen )?sharing\b/i.test(text)
+    && !/\bshare\b/i.test(text));
+  const start = texts.findIndex((text) => /\bshare\b.*\b(?:screen|window|editor)\b/i.test(text));
+  return start >= 0 && start < stop ? { start, stop } : null;
+}
+
+// Keeps the whole exercise, fills the remaining slots by rotation, and returns
+// saved order so sharing always comes before the task and stopping after it.
+// ponytail: ignores indicator keys here; add coverage selection if keyed banks get exercises.
+function selectAroundPractical(texts, { start, stop }, candidateId) {
+  const others = texts.map((_, i) => i).filter((i) => i < start || i > stop);
+  const count = Math.min(others.length, Math.max(1, AI_ROTATION_TARGET - (stop - start + 1)));
+  const offset = hashOffset(candidateId, others.length);
+  const chosen = new Set(Array.from({ length: count }, (_, i) => others[(offset + i) % others.length]));
+  return texts.filter((_, i) => (i >= start && i <= stop) || chosen.has(i));
+}
+
 // `bank` is the saved AI-round bank: strings (legacy) or { text, indicatorKey }
 // items. A bank with no keyed item takes the legacy path unchanged (fewer than
 // AI_ROTATION_MIN_BANK: ask all; otherwise a contiguous window of 6). Any keyed
@@ -173,9 +193,11 @@ function selectCoverageSubset(items, candidateId, target = AI_ROTATION_TARGET) {
 function buildQuestionPlan({ bank, candidateId, source = 'ai-round', now = new Date() }) {
   const list = Array.isArray(bank) ? bank : [];
   const keyed = list.some((q) => keyOf(q));
-  const questions = keyed
-    ? selectCoverageSubset(list, candidateId)
-    : selectAiSubset(list.map((q) => (typeof q === 'string' ? q : questionText(q))).filter(Boolean), candidateId);
+  const texts = list.map((q) => (typeof q === 'string' ? q : questionText(q))).filter(Boolean);
+  const practical = texts.length >= AI_ROTATION_MIN_BANK ? practicalBlock(texts) : null;
+  let questions;
+  if (practical) questions = selectAroundPractical(texts, practical, candidateId);
+  else questions = keyed ? selectCoverageSubset(list, candidateId) : selectAiSubset(texts, candidateId);
   if (questions.length === 0) return null;
   return { questions, selectedAt: now, source, bankSize: list.length };
 }
