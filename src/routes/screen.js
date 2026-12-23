@@ -41,13 +41,14 @@ router.use((req, res, next) => {
   next();
 });
 
-// Keep this request open for control events. No image is captured on connect.
+// Keep this request open for control events. Live interview shares start analysis on connect.
 router.post('/events', (req, res) => {
   const id = req.lab ? 'lab-' + randomUUID() : req.screenId;
   controls.connect(
     id,
     {
       lab: !!req.lab,
+      practical: !req.lab && req.body?.practical === true,
       demo: !!req.lab && req.body?.demo === true,
       task: req.lab ? String(req.body?.task || '').slice(0, 1000) : req.task,
     },
@@ -57,7 +58,7 @@ router.post('/events', (req, res) => {
 
 router.post('/tools/:tool', (req, res) => {
   if (!req.lab) return res.sendStatus(403);
-  res.json(controls.call(req.screenId, req.params.tool, req.body));
+  res.json(controls.call(req.screenId, req.params.tool, req.body, 'lab'));
 });
 
 router.use((req, res, next) => {
