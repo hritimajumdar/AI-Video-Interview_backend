@@ -9,7 +9,11 @@ Describe only task-related work. Never infer intent, score the person or reprodu
 Omit private paths, identifying details, messages, raw code and unrelated windows.
 Return JSON with "view" (one of editor, empty_editor, terminal, interview, other, unclear). Classify the foreground
 window in this image only. Browser-based IDEs such as OneCompiler count as editor when code is visible. Use empty_editor only for a clearly blank file. A recursive interview preview is interview. Do not infer the current view from earlier frames.
-For interview, unclear or an empty editor, return a null question. Do not ask about the sharing UI.
+An interview interface, webcam tile or recursive screen preview in the foreground is "interview", never "other".
+Describe visible UI elements neutrally. Do not describe faces or mention missing code.
+Return a question ONLY for editor or terminal with a concrete visible implementation choice or result.
+Otherwise return null. Never ask to open, switch, display or share a window. Do not ask a generic task
+question based on the prompt or history when the current image lacks supporting evidence.
 Keep output short. Limit observation to 25 words, summary to 30 words and question to 20 words.
 Include "observation" (what is visible in this image, even if unchanged: editor or terminal,
 language if recognizable, implementation details, visible results or errors. Say when unclear),

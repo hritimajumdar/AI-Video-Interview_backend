@@ -78,6 +78,22 @@ function buildContext(run) {
   };
 }
 
+// The model can describe a mirrored interview correctly while labeling it "other".
+function visibleView({ view, observation }) {
+  if (/\b(video interview|interview (interface|platform|window|screen|page)|recursive (shared )?(screen|display|mirror))\b/i.test(observation)
+      && !/\b(editor|terminal)\b/i.test(view)) return 'interview';
+  if (view === 'editor' && /\b(blank|empty) (code )?(editor|file)\b|\bno (visible )?code\b/i.test(observation)) {
+    return 'empty_editor';
+  }
+  return view || 'unclear';
+}
+
+function technicalQuestion(view, question) {
+  if (!question || !['editor', 'terminal'].includes(view)) return null;
+  if (/\b(share|re-?share|show|open|switch to|display|bring up)\b.{0,90}\b(editor|window|screen|implementation|code|terminal|IDE)\b/i.test(question)) return null;
+  return question;
+}
+
 async function analyzeFrame(run, frame) {
   const started = Date.now();
   const context = buildContext(run);
@@ -89,7 +105,7 @@ async function analyzeFrame(run, frame) {
   logScreen(run.id, 'frame_analyzed', {
     frame: frame.seq, queueMs: started - frame.captured, visionMs: Date.now() - started,
   });
-  const view = result.view || 'unclear';
+  const view = visibleView(result);
   if (run.view !== view) {
     if (run.questionReady) store.expire(run.id);
     run.questionReady = false;
@@ -99,7 +115,7 @@ async function analyzeFrame(run, frame) {
   if (view === 'editor' || view === 'empty_editor' || view === 'terminal') {
     run.lastWork = { view, observation: result.observation, captured: frame.captured };
   }
-  if (view === 'interview' || view === 'empty_editor') result.question = null;
+  result.question = technicalQuestion(view, result.question);
   const created = store.save(run.id, run.share, frame.seq, frame.captured, result, context.questions);
   if (created) {
     run.questionReady = true;
@@ -172,11 +188,12 @@ function screenContext(run) {
   };
 }
 
-function guidance(id, turn, spoken) {
+function guidance(id, turn, spoken, describe = false) {
   const run = current(id);
   const available = !!run && !run.error;
   store.confirmSpoken(id, spoken);
-  const q = available ? store.nextQuestion(id, run.share, turn) : null;
+  const q = available && !describe && screenContext(run).status === 'ready'
+    ? store.nextQuestion(id, run.share, turn) : null;
   const decision = {
     action: q ? 'ask' : 'wait',
     should_speak: !!q,

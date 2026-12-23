@@ -36,6 +36,7 @@ test('candidate image to vision provider to authenticated webhook, with isolatio
       for await (const chunk of req) text += chunk;
       request = JSON.parse(text);
       const content = JSON.stringify({
+        view: 'editor',
         observation: 'Query',
         summary: 'Pagination',
         question: 'Why offset?',
@@ -150,7 +151,7 @@ test('latest pending frame wins and late results cannot revive a stopped share',
   t.mock.method(vision, 'analyze', () => new Promise((resolve) => pending.push(resolve)));
   for (const seq of [1, 2, 3]) screen.enqueue(run, Buffer.from('image'), seq);
   assert.equal(run.pending.seq, 3);
-  const result = { observation: 'test', summary: 'test', question: 'Why?' };
+  const result = { view: 'editor', observation: 'Loop in code', summary: 'test', question: 'Why?' };
   pending.shift()(result);
   await delay(0);
   screen.stop(id);
@@ -286,6 +287,14 @@ test('prototype tools accept empty POSTs and select only one consented interview
   assert.equal(first.guidance.question, 'Why a loop?');
   assert.equal(first.screen_context.latest_observation, 'Loop in editor');
   const second = await capture(2);
+  const transcript = await fetch(url + '/api/ai-video-interview/transcript/candidate', {
+    method: 'POST', headers: { authorization: 'Bearer candidate', 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'Can you see my screen right now?' }),
+  });
+  assert.equal(transcript.status, 200);
+  const description = await (await post('get_screen_question')).json();
+  assert.equal(description.screen_answer, 'Interview preview');
+  assert.equal(description.guidance.action, 'wait');
   assert.equal(second.guidance.action, 'wait');
   assert.equal(first.screen_context.frame, 1);
   assert.equal(first.screen_context.view, 'editor');
@@ -337,4 +346,52 @@ test('live analysis skips backlog and ignores a slow blank editor after code app
   assert.equal(context.latest_observation, 'Tests');
   assert.equal(context.updating, false);
   assert.equal(run.busy, false);
+});
+
+test('interview previews override other labels and never ask candidates to open an editor', async t => {
+  const id = randomUUID();
+  screen.start(id, 'code', false, false);
+  t.after(() => screen.stop(id));
+  const run = screen.current(id);
+  const frames = [
+    ['other', 'AI video interview platform showing recursive shared screen feed; no code editor visible.', 'How would you optimize the function?', 'interview'],
+    ['other', 'Interview interface with candidate video and shared screen.', 'Can you share your code editor?', 'interview'],
+    ['other', 'Desktop wallpaper', 'Which data structure would you use?', 'other'],
+    ['editor', 'Editor with a for loop', 'Can you share your code editor window with your implementation?', 'editor'],
+    ['editor', 'Blank editor with no code visible', 'Why use a set?', 'empty_editor'],
+  ];
+  t.mock.method(vision, 'analyze', async image => {
+    const [view, observation, question] = frames[image[0]];
+    return { view, observation, summary: observation, question };
+  });
+  for (const [index, [, , , expected]] of frames.entries()) {
+    screen.enqueue(run, Buffer.from([index]), index + 1);
+    await new Promise(setImmediate);
+    assert.equal(screen.screenContext(run).view, expected);
+    assert.equal(screen.guidance(id, String(index)).guidance.action, 'wait');
+  }
+  assert.equal(screen.state(id).questions.length, 0);
+});
+
+test('a screen request takes priority without consuming a technical question', async t => {
+  const controls = require('../src/services/screen/controls');
+  const id = randomUUID();
+  screen.start(id, 'code', false, false);
+  t.after(() => screen.stop(id));
+  const run = screen.current(id);
+  t.mock.method(vision, 'analyze', async () => ({
+    view: 'editor', observation: 'A JavaScript loop is visible.', summary: 'Loop', question: 'Why a loop?',
+  }));
+  screen.enqueue(run, Buffer.from('editor'), 1);
+  await new Promise(setImmediate);
+  for (const text of ['Can you see my screen right now?', 'What can you see in my screen right now?']) {
+    controls.candidateTurn(id, text);
+    const reply = controls.call(id, 'get_screen_question');
+    assert.equal(reply.guidance.action, 'wait');
+    assert.equal(reply.guidance.question, null);
+    assert.equal(reply.screen_answer, 'A JavaScript loop is visible.');
+    assert.equal(screen.state(id).questions[0].status, 'ready');
+  }
+  controls.candidateTurn(id, 'I used a loop to check the array.');
+  assert.equal(controls.call(id, 'get_screen_question').guidance.question, 'Why a loop?');
 });

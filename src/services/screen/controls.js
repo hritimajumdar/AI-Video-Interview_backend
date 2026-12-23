@@ -34,6 +34,7 @@ function connect(id, options, response) {
       share: run?.share,
       error: run?.error || connection.error,
       questionReady: options.practical && run?.questionReady ? true : undefined,
+      describeRequest: options.practical ? run?.describeRequest : undefined,
       view: options.practical && !run?.error ? run?.view : undefined,
       paused: run?.paused,
       intervalMs: screen.intervalMs,
@@ -78,6 +79,17 @@ function call(id, tool, body = {}, source = 'webhook') {
   }
 }
 
+function candidateTurn(id, text) {
+  const run = screen.current(id);
+  if (!run) return;
+  const asksAboutScreen = /\b(?:can|could|do|are|what|whether|is|describe|tell me)\b.{0,80}\b(?:see|seeing|visible|showing|looking at|on my screen|in my screen|sharing|what I(?:'m| am) doing)\b/i.test(text);
+  run.describeUntil = asksAboutScreen ? Date.now() + 12000 : 0;
+  if (asksAboutScreen) {
+    run.describeRequest = (run.describeRequest || 0) + 1;
+    run.notify();
+  }
+}
+
 function execute(id, tool, body, source) {
   const connection = connections.get(id);
   switch (tool) {
@@ -100,10 +112,15 @@ function execute(id, tool, body, source) {
       const turn = String(body.turn_id || randomUUID()).slice(0, 128);
       const run = screen.current(id);
       const spoken = String(body.spoken_question_id || '');
-      const result = screen.guidance(id, turn, spoken);
+      const describe = source === 'webhook' && Date.now() < run?.describeUntil;
+      const result = screen.guidance(id, turn, spoken, describe);
       if (source === 'webhook') {
         result.screen_context = screen.screenContext(run);
+        if (describe && result.screen_context.status === 'ready') {
+          result.screen_answer = result.screen_context.latest_observation;
+        }
         logScreen(id, 'screen_context_returned', {
+          describe,
           frame: result.screen_context.frame, ageSeconds: result.screen_context.age_seconds, updating: result.screen_context.updating,
           view: result.screen_context.view, status: result.screen_context.status,
         });
@@ -125,4 +142,4 @@ function interviewConnections() {
   return [...connections].filter(([, connection]) => !connection.lab).map(([id]) => id);
 }
 
-module.exports = { interviewConnections, connect, disconnect, call };
+module.exports = { interviewConnections, connect, disconnect, call, candidateTurn };

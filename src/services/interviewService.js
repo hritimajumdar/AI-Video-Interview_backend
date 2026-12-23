@@ -380,6 +380,8 @@ async function recordCandidateTranscript(token, body = {}) {
   if (segmentId && session.transcriptSeenIds.includes(String(segmentId))) {
     return { success: true, ignored: true, reason: 'duplicate_segment' };
   }
+  // A repeated visibility question still needs a fresh answer even if its text is unchanged.
+  controls.candidateTurn(session.id, text);
   const last = Array.isArray(session.transcriptHistory) && session.transcriptHistory.length
     ? session.transcriptHistory[session.transcriptHistory.length - 1]
     : null;

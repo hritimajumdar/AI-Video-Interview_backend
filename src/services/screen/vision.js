@@ -9,6 +9,7 @@ async function analyze(image, context, demo, signal) {
   if (demo) {
     const first = !context.events.length;
     return {
+      view: 'editor',
       observation: first ? 'Simulated · Added offset pagination' : 'Simulated · Reviewing query results',
       summary: 'Fixture only · The sample API uses LIMIT and OFFSET.',
       question: first ? 'How would a large offset affect query performance?' : null,
