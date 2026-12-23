@@ -3,8 +3,9 @@
 const { randomUUID } = require('node:crypto');
 const vision = require('./vision');
 const store = require('./store');
+const logScreen = require('./log');
 const { getSessionById } = require('../sessionStore');
-const intervalMs = Number(process.env.SCREEN_CAPTURE_INTERVAL_MS || 3000);
+const intervalMs = Number(process.env.SCREEN_CAPTURE_INTERVAL_MS || 1000);
 if (!Number.isSafeInteger(intervalMs) || intervalMs < 1000 || intervalMs > 60000) {
   throw new Error('SCREEN_CAPTURE_INTERVAL_MS must be between 1000 and 60000');
 }
@@ -30,11 +31,14 @@ function start(id, task, demo, lab, notify = () => {}) {
     demo,
     lab,
     notify,
+    questionReady: false,
     share: randomUUID(),
     controller: new AbortController(),
     last: Date.now(),
     seq: 0,
-    busy: false,
+    observations: [],
+    workers: 0,
+    get busy() { return this.workers > 0; },
     error: null,
   };
   sessions.set(id, run);
@@ -63,38 +67,65 @@ function state(id) {
 }
 
 function buildContext(run) {
-  const { events, questions } = store.recent(run.id);
+  const { questions } = store.recent(run.id);
   const history = run.lab ? [] : getSessionById(run.id)?.transcriptHistory || [];
   return {
     task: run.task,
-    summary: events[0]?.summary,
-    events: events.map((event) => event.observation).reverse(),
-    questions: questions.map((item) => item.question),
+    summary: run.summary,
+    events: run.observations.slice(-3),
+    questions: questions.slice(0, 6).map((item) => item.question),
     answers: history.slice(-3).map((turn) => String(turn.text).slice(0, 500)),
   };
 }
 
 async function analyzeFrame(run, frame) {
+  const started = Date.now();
   const context = buildContext(run);
   const signal = AbortSignal.any([run.controller.signal, AbortSignal.timeout(20000)]);
   const result = await vision.analyze(frame.image, context, run.demo, signal);
 
-  // Stop or restart may have happened while we waited for the provider.
-  if (current(run.id) !== run) return;
-  store.save(run.id, run.share, frame.seq, frame.captured, result, context.questions);
+  // An older response must never overwrite a newer screen or revive a stopped share.
+  if (current(run.id) !== run || run.paused || frame.seq <= (run.analyzedFrame || 0)) return;
+  logScreen(run.id, 'frame_analyzed', {
+    frame: frame.seq, queueMs: started - frame.captured, visionMs: Date.now() - started,
+  });
+  const view = result.view || 'unclear';
+  if (run.view !== view) {
+    if (run.questionReady) store.expire(run.id);
+    run.questionReady = false;
+    run.view = view;
+    logScreen(run.id, 'screen_view', { frame: frame.seq, view });
+  }
+  if (view === 'editor' || view === 'empty_editor' || view === 'terminal') {
+    run.lastWork = { view, observation: result.observation, captured: frame.captured };
+  }
+  if (view === 'interview' || view === 'empty_editor') result.question = null;
+  const created = store.save(run.id, run.share, frame.seq, frame.captured, result, context.questions);
+  if (created) {
+    run.questionReady = true;
+    logScreen(run.id, 'question_generated', { frame: frame.seq, question: result.question, elapsedMs: Date.now() - frame.captured });
+  }
+  run.summary = result.summary;
+  run.captured = frame.captured;
+  run.analyzedFrame = frame.seq;
+  if (run.observations.at(-1) !== result.observation) {
+    run.observations = [...run.observations.slice(-7), result.observation];
+  }
   run.hasObservation = true;
   run.error = null;
 }
 
 // One worker per interview. If the model falls behind, only the newest frame waits.
 async function processFrames(run) {
-  run.busy = true;
+  run.workers++;
   while (run.pending && current(run.id) === run) {
     const frame = run.pending;
     run.pending = null;
     try {
       await analyzeFrame(run, frame);
     } catch (err) {
+      if (current(run.id) !== run || run.paused || frame.seq <= (run.analyzedFrame || 0)) continue;
+      logScreen(run.id, 'analysis_failed', { frame: frame.seq, permanent: !!err.permanent });
       if (err.permanent) {
         run.error = err.message;
         run.paused = true;
@@ -105,7 +136,7 @@ async function processFrames(run) {
     }
     if (run.pending) run.notify();
   }
-  run.busy = false;
+  run.workers--;
   if (sessions.get(run.id) === run) run.notify();
 }
 
@@ -113,8 +144,32 @@ function enqueue(run, image, seq) {
   run.last = Date.now();
   run.seq = seq;
   run.pending = { image, seq, captured: run.last };
-  if (!run.busy) void processFrames(run);
+  logScreen(run.id, 'screenshot_received', { frame: seq, bytes: image.length });
+  if (run.workers < (run.lab ? 1 : 2)) void processFrames(run);
   run.notify();
+}
+
+function screenContext(run) {
+  if (!run) return { status: 'inactive' };
+  if (run.error || run.paused) return { status: 'unavailable' };
+  if (!run.hasObservation) return { status: 'pending' };
+  const age = Date.now() - run.captured;
+  if (age > leaseMs) return { status: 'stale' };
+  return {
+    status: 'ready',
+    updating: run.seq > run.analyzedFrame,
+    view: run.view,
+    frame: run.analyzedFrame,
+    previous_work: run.lastWork && run.lastWork.captured !== run.captured ? {
+      view: run.lastWork.view,
+      observation: run.lastWork.observation,
+      age_seconds: Math.floor((Date.now() - run.lastWork.captured) / 1000),
+    } : undefined,
+    age_seconds: Math.floor(age / 1000),
+    latest_observation: run.observations.at(-1),
+    summary: run.summary,
+    recent_steps: run.observations.slice(-4, -1),
+  };
 }
 
 function guidance(id, turn, spoken) {
@@ -137,4 +192,4 @@ function guidance(id, turn, spoken) {
   };
 }
 
-module.exports = { intervalMs, current, start, stop, state, enqueue, guidance };
+module.exports = { intervalMs, current, start, stop, state, enqueue, guidance, screenContext };

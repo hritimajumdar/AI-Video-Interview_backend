@@ -54,6 +54,7 @@ async function analyze(image, context, demo, signal) {
   if (!data?.observation?.trim() || !data.summary?.trim()) throw new Error('Missing observation');
   const question = typeof data.question === 'string' ? data.question.trim() : '';
   return {
+    view: ['editor', 'empty_editor', 'terminal', 'interview', 'other', 'unclear'].includes(data.view) ? data.view : 'unclear',
     observation: data.observation.slice(0, 600),
     summary: data.summary.slice(0, 1200),
     question: question.endsWith('?') && question.length <= 320 ? question : null,

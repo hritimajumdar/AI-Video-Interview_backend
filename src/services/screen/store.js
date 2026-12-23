@@ -54,10 +54,12 @@ function save(id, share, seq, captured, result, questions) {
     result.summary,
   );
   if (result.question && !questions.some((q) => q.toLowerCase() === result.question.toLowerCase())) {
-    db.prepare(
+    const inserted = db.prepare(
       'INSERT OR IGNORE INTO questions(id,session,share,created,question) VALUES (?,?,?,?,?)',
     ).run(randomUUID(), id, share, captured, result.question);
+    return inserted.changes > 0;
   }
+  return false;
 }
 
 function confirmSpoken(id, spoken) {
@@ -76,7 +78,7 @@ function nextQuestion(id, share, turn) {
       return previous;
     return null;
   }
-  return db
+  const selected = db
     .prepare(
       `
     UPDATE questions SET status='delivered', turn=?
@@ -88,6 +90,9 @@ function nextQuestion(id, share, turn) {
   `,
     )
     .get(turn, id, share, cutoff);
+  // Older suggestions describe the same moment. Never replay the backlog.
+  if (selected) expire(id);
+  return selected;
 }
 
 module.exports = { recent, expire, save, confirmSpoken, nextQuestion };
