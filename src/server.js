@@ -20,7 +20,9 @@ const server = app.listen(port, () => {
       goodSkills: ['MongoDB'],
       questions: [
         'Tell me about yourself and your backend experience.',
-        'How do you design a reliable API for a new feature?',
+        'For the practical task, please share a sample editor window. Sharing starts AI analysis of screenshots automatically. You can decline or stop sharing anytime.',
+        'Write a function to find duplicate numbers in an array and explain your approach.',
+        'The practical task is complete. Please stop sharing your screen.',
         'Describe a production bug you debugged and how you fixed it.',
         'How do you handle validation and security for external inputs?',
       ],

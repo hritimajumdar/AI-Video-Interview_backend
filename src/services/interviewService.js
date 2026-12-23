@@ -62,7 +62,9 @@ function ensurePlan(session) {
   }
   const bank = session.questionBank && session.questionBank.length ? session.questionBank : [
     'Tell me about yourself and your relevant experience for this role.',
-    'Walk me through a challenging technical problem you solved recently.',
+    'For the practical task, please share a sample editor window. Sharing starts AI analysis of screenshots automatically. You can decline or stop sharing anytime.',
+    'Write a function to find duplicate numbers in an array and explain your approach.',
+    'The practical task is complete. Please stop sharing your screen.',
     'How do you approach debugging when something breaks in production?',
     'What interests you about this role and what would you bring to it?',
   ];
@@ -96,16 +98,18 @@ async function joinSession(token) {
   const assistantId = process.env.LIVEKIT_WEBRTC_INTERVIEW_ASSISTANT_ID || process.env.LIVEKIT_DEFAULT_ASSISTANT_ID;
   const userId = process.env.LIVEKIT_USER_ID;
   const metadata = {
+    session_id: session.id,
+    base_prompt: context.interviewPrompt,
     context: {
       ...context.metadata.context,
       session_id: session.id,
       room_id: session.roomId,
       question_count: plan.questions.length,
-      // Some VoiceKit deployments read base_prompt at top-level metadata; include both for lab robustness.
       base_prompt: context.interviewPrompt,
       interview_prompt: context.interviewPrompt,
     },
   };
+  require('./screen/log')(session.id, 'voicekit_join', { assistantSuffix: assistantId?.slice(-6), questions: plan.questions.length });
   const voicekitResponse = await voicekit.getToken({ userId, assistantId, metadata });
   const livekitToken = voicekitResponse?.data?.token || voicekitResponse?.token || voicekitResponse?.access_token;
   if (!livekitToken) {
@@ -316,7 +320,30 @@ function getActiveInterviewSessionById(sessionId) {
   return session;
 }
 
-async function runVoiceTool({ body = {}, headers = {}, tool = "get_screen_question" } = {}) {
+const prototypeTools = new Set(['start_screen_analysis', 'get_screen_question', 'stop_screen_analysis']);
+
+function runPrototypeTool(tool) {
+  const ids = controls.interviewConnections().filter(getActiveInterviewSessionById);
+  if (ids.length > 1) {
+    throw Object.assign(new Error('Multiple interviews sharing. Use one interview in prototype mode.'), { statusCode: 409 });
+  }
+  if (!ids.length) {
+    if (tool === 'get_screen_question') {
+      const guidance = { action: 'wait', should_speak: false, question: null, question_id: null };
+      return { success: true, guidance, decision: guidance, screen_context_available: false, screen_context: { status: 'inactive' } };
+    }
+    return tool === 'stop_screen_analysis' ? { active: false }
+      : { active: false, reason: 'Waiting for screen sharing' };
+  }
+  const { session_id, ...result } = controls.call(ids[0], tool, {});
+  return result;
+}
+
+async function runVoiceTool({ body = {}, headers = {}, tool } = {}) {
+  if (require('./screen/prototype').enabled() && prototypeTools.has(tool)) {
+    return runPrototypeTool(tool);
+  }
+  tool ??= 'get_screen_question';
   const providedSecret = headers['x-voicekit-webhook-secret'] || headers['x-webhook-secret'] || (typeof headers.authorization === 'string' && headers.authorization.startsWith('Bearer ') ? headers.authorization.slice(7) : '');
   assertVoicekitWebhookSecret(providedSecret);
 
