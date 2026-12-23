@@ -26,6 +26,8 @@ async function listen(t, server) {
 }
 
 test('candidate image to vision provider to authenticated webhook, with isolation and turn retries', async (t) => {
+  const lines = [];
+  t.mock.method(console, 'log', (line) => lines.push(line));
   let request;
   process.env.VISION_API_BASE_URL = await listen(
     t,
@@ -66,6 +68,7 @@ test('candidate image to vision provider to authenticated webhook, with isolatio
   assert.equal(screen.current(session.id).share, share);
   assert.ok(share);
   headers['x-screen-share'] = share;
+  assert.equal((await post('playback', JSON.stringify({ event: 'claim' }))).status, 404);
   assert.equal((await post('tools/start_screen_analysis')).status, 403);
   headers['content-type'] = 'image/jpeg';
   headers['x-sequence'] = '1';
@@ -92,6 +95,51 @@ test('candidate image to vision provider to authenticated webhook, with isolatio
   assert.equal(screen.state(session.id).questions[0].status, 'asked');
   assert.equal((await command('stop_screen_analysis')).status, 200);
   assert.equal((await post('frames', jpeg)).status, 409);
+  const logs = lines.filter((line) => line.includes('"event":')).map((line) => {
+    assert.doesNotMatch(line, /[\r\n]|server-only|base64|Bearer/);
+    return JSON.parse(line);
+  });
+  assert.equal(logs.filter((log) => log.event === 'screenshot_received').length, 1);
+  assert.ok(logs.some((log) => log.event === 'webhook_finished' && log.status === 401 && log.code === 'VOICEKIT_WEBHOOK_UNAUTHORIZED'));
+  assert.equal(logs.filter((log) => log.event === 'webhook_received').length, 8);
+  assert.ok(logs.some(log => log.event === 'webhook_finished' && log.context === 'ready' && log.action === 'ask'));
+  assert.equal(logs.filter((log) => log.event === 'tool' && log.source === 'webhook').length, 7);
+  assert.deepEqual(logs.filter((log) => log.event === 'question_generated').map((log) => log.question), ['Why offset?']);
+  assert.deepEqual(logs.filter((log) => log.event === 'tool').map((log) => log.name), [
+    ...Array(3).fill('start_screen_analysis'),
+    ...Array(3).fill('get_screen_question'),
+    'stop_screen_analysis',
+  ]);
+});
+
+test('practical sharing starts analysis immediately, preserves the real turn and stops on disconnect', async (t) => {
+  const controls = require('../src/services/screen/controls');
+  const { EventEmitter } = require('node:events');
+  const id = randomUUID();
+  const response = new EventEmitter();
+  const events = [];
+  response.writeHead = () => {};
+  response.write = (line) => events.push(JSON.parse(line.slice(6)));
+  response.end = () => response.emit('close');
+  t.after(() => controls.disconnect(id));
+  controls.connect(id, { practical: true, demo: true, lab: false }, response);
+  const run = screen.current(id);
+  assert.ok(run);
+  controls.call(id, 'start_screen_analysis');
+  assert.equal(screen.current(id), run);
+  screen.enqueue(run, Buffer.from('sample'), 1);
+  await new Promise(setImmediate);
+  assert.equal(events.at(-1).questionReady, true);
+  assert.doesNotMatch(JSON.stringify(events), /large offset/);
+  assert.equal(screen.state(id).questions[0].status, 'ready');
+  const actual = controls.call(id, 'get_screen_question', { turn_id: 'real' });
+  assert.equal(actual.guidance.action, 'ask');
+  assert.equal(events.at(-1).questionReady, undefined);
+  response.emit('close');
+  assert.equal(screen.current(id), undefined);
+  controls.connect(id, { practical: true, demo: true, lab: false }, response);
+  controls.call(id, 'stop_screen_analysis');
+  assert.equal(screen.current(id), undefined);
 });
 
 test('latest pending frame wins and late results cannot revive a stopped share', async (t) => {
@@ -168,4 +216,125 @@ test('keyless lab accepts only local development origins and rejects production 
     if (old === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = old;
   }
+});
+
+test('only VoiceKit retrieves a practical question, once', async (t) => {
+  const controls = require('../src/services/screen/controls');
+  const { EventEmitter } = require('node:events');
+  const id = randomUUID();
+  const response = Object.assign(new EventEmitter(), { writeHead() {}, write() {}, end() { this.emit('close'); } });
+  t.after(() => controls.disconnect(id));
+  controls.connect(id, { practical: true, demo: true, lab: false }, response);
+  controls.call(id, 'start_screen_analysis');
+  const run = screen.current(id);
+  screen.enqueue(run, Buffer.from('sample'), 1);
+  await new Promise(setImmediate);
+  assert.equal(run.questionReady, true);
+  assert.equal(screen.state(id).questions[0].status, 'ready');
+  const result = controls.call(id, 'get_screen_question');
+  assert.match(result.guidance.question, /large offset/);
+  assert.equal(run.questionReady, false);
+  assert.equal(controls.call(id, 'get_screen_question').guidance.action, 'wait');
+});
+
+test('prototype tools accept empty POSTs and select only one consented interview', async (t) => {
+  const old = process.env.VOICEKIT_SCREEN_PROTOTYPE;
+  process.env.VOICEKIT_SCREEN_PROTOTYPE = 'true';
+  t.after(() => {
+    if (old === undefined) delete process.env.VOICEKIT_SCREEN_PROTOTYPE;
+    else process.env.VOICEKIT_SCREEN_PROTOTYPE = old;
+  });
+  const url = await listen(t, http.createServer(createApp()));
+  const post = name => fetch(url + '/api/ai-video-interview/webhook/' + name, { method: 'POST' });
+  assert.equal((await post('voicekit-guidance')).status, 401);
+  assert.equal((await (await post('start_screen_analysis')).json()).active, false);
+  const events = await fetch(url + '/api/screen/events', {
+    method: 'POST', headers: { authorization: 'Bearer candidate' },
+  });
+  t.after(() => events.body.cancel());
+  assert.equal((await (await post('start_screen_analysis')).json()).active, true);
+  const result = await (await post('get_screen_question')).json();
+  assert.equal(result.guidance.action, 'wait');
+  assert.equal(result.session_id, undefined);
+  assert.deepEqual(result.screen_context, { status: 'pending' });
+  const run = screen.current(session.id);
+  let step = 0;
+  t.mock.method(vision, 'analyze', async (_, context) => {
+    step++;
+    assert.equal(context.summary, step === 1 ? undefined : 'Wrote a loop');
+    return step === 1
+      ? { view: 'editor', observation: 'Loop in editor', summary: 'Wrote a loop', question: 'Why a loop?' }
+      : { view: 'interview', observation: 'Interview preview', summary: 'Returned from editor', question: 'Why share?' };
+  });
+  const capture = async seq => {
+    if (seq > 1) await delay(850);
+    const upload = await fetch(url + '/api/screen/frames', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer candidate', 'content-type': 'image/jpeg',
+        'x-screen-share': run.share, 'x-sequence': String(seq),
+      },
+      body: Buffer.from([255, 216, seq, 255, 217]),
+    });
+    assert.equal(upload.status, 202);
+    for (let i = 0; i < 100 && run.busy; i++) await delay(10);
+    assert.equal(run.busy, false);
+    return (await post('get_screen_question')).json();
+  };
+  const first = await capture(1);
+  assert.equal(first.guidance.action, 'ask');
+  assert.equal(first.guidance.question, 'Why a loop?');
+  assert.equal(first.screen_context.latest_observation, 'Loop in editor');
+  const second = await capture(2);
+  assert.equal(second.guidance.action, 'wait');
+  assert.equal(first.screen_context.frame, 1);
+  assert.equal(first.screen_context.view, 'editor');
+  assert.equal(second.screen_context.view, 'interview');
+  assert.equal(second.screen_context.previous_work.observation, 'Loop in editor');
+  assert.equal(second.screen_context.summary, 'Returned from editor');
+  assert.deepEqual(second.screen_context.recent_steps, ['Loop in editor']);
+  assert.equal(second.screen_context.latest_observation, 'Interview preview');
+  run.captured -= 200000;
+  assert.deepEqual(screen.screenContext(run), { status: 'stale' });
+  const controls = require('../src/services/screen/controls');
+  const mock = t.mock.method(controls, 'interviewConnections', () => [session.id, session.id]);
+  assert.equal((await post('stop_screen_analysis')).status, 409);
+  mock.mock.restore();
+  assert.equal((await (await post('stop_screen_analysis')).json()).active, false);
+  assert.deepEqual((await (await post('get_screen_question')).json()).screen_context, { status: 'inactive' });
+  await post('start_screen_analysis');
+  assert.deepEqual((await (await post('get_screen_question')).json()).screen_context, { status: 'pending' });
+  await post('stop_screen_analysis');
+});
+
+test('live analysis skips backlog and ignores a slow blank editor after code appears', async (t) => {
+  const id = randomUUID();
+  screen.start(id, 'write code', false, false);
+  t.after(() => screen.stop(id));
+  const run = screen.current(id);
+  const requests = new Map();
+  t.mock.method(vision, 'analyze', image => new Promise(resolve => requests.set(image.toString(), resolve)));
+  const push = seq => screen.enqueue(run, Buffer.from(String(seq)), seq);
+  const blank = { view: 'empty_editor', observation: 'Blank', summary: 'Opened editor', question: null };
+  push(1);
+  requests.get('1')(blank);
+  await new Promise(setImmediate);
+  assert.equal(screen.screenContext(run).view, 'empty_editor');
+  for (const seq of [2, 3, 4, 5]) push(seq);
+  assert.equal(run.workers, 2);
+  assert.equal(run.pending.seq, 5);
+  assert.equal(screen.screenContext(run).updating, true);
+  requests.get('3')({ view: 'editor', observation: 'Loop', summary: 'Added loop', question: 'Why a loop?' });
+  await new Promise(setImmediate);
+  assert.equal(requests.has('4'), false);
+  assert.equal(requests.has('5'), true);
+  requests.get('5')({ view: 'editor', observation: 'Tests', summary: 'Added tests', question: null });
+  await new Promise(setImmediate);
+  requests.get('2')(blank);
+  await new Promise(setImmediate);
+  const context = screen.screenContext(run);
+  assert.equal(context.frame, 5);
+  assert.equal(context.latest_observation, 'Tests');
+  assert.equal(context.updating, false);
+  assert.equal(run.busy, false);
 });
